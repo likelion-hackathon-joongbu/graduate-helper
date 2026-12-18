@@ -15,6 +15,12 @@ function readCredentials(formData: FormData) {
   return { ok: true as const, email, password };
 }
 
+function getSafeNextPath(value: FormDataEntryValue | null) {
+  if (typeof value !== "string") return "/dashboard";
+  const path = value.trim();
+  return path.startsWith("/") && !path.startsWith("//") && !path.includes("\\") ? path : "/dashboard";
+}
+
 export async function signInAction(previous: AuthActionState = emptyState, formData: FormData): Promise<AuthActionState> {
   void previous;
   if (!isSupabaseConfigured()) return { message: "Supabase 환경변수를 설정한 뒤 이용해 주세요. 화면 미리보기는 데모 경로에서 볼 수 있습니다.", error: true };
@@ -25,7 +31,7 @@ export async function signInAction(previous: AuthActionState = emptyState, formD
   const { email, password } = credentials;
   const { error } = await supabase.auth.signInWithPassword({ email, password });
   if (error) return { message: "로그인하지 못했습니다. 이메일과 비밀번호, Supabase Auth 설정을 확인해 주세요.", error: true };
-  redirect("/dashboard");
+  redirect(getSafeNextPath(formData.get("next")));
 }
 
 export async function signUpAction(previous: AuthActionState = emptyState, formData: FormData): Promise<AuthActionState> {

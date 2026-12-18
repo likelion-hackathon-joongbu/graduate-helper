@@ -32,7 +32,21 @@ npm.cmd run dev
 
 URL과 publishable key만 브라우저 공개 환경변수로 사용합니다. `service_role` 또는 secret key는 만들거나 클라이언트에 포함하지 않습니다. 환경변수가 없으면 로그인·회원가입이 비활성화되며, 성공을 가장하지 않습니다. `proxy.ts`가 Supabase 세션 쿠키를 갱신합니다. 이메일 확인 설정에 따라 가입 후 확인 메일이 필요할 수 있습니다.
 
-계정별 설정 저장, 로그인 사용자 전용 라우트, 프로필 데이터베이스는 별도 연결이 필요합니다. 현재 설정 화면은 입력 검증 후 브라우저 로컬 저장만 제공합니다.
+`/dashboard`, `/graduation`, `/courses`, `/activities`, `/planner`, `/settings`는 로그인한 사용자만 볼 수 있습니다. `/demo`는 로그인 없이 예시 화면을 확인할 수 있습니다.
+
+## 사용자 프로필 DB 마이그레이션
+
+`supabase/migrations/20261218083222_create_user_profiles.sql`은 `auth.users.id`에 연결된 `public.profiles` 테이블과 RLS 정책을 만듭니다. 로그인 사용자는 자신의 학과, 입학연도, 관심 분야만 조회·등록·수정할 수 있습니다. 설정 화면은 서버에서 로그인 사용자를 확인해 해당 프로필을 읽고 저장합니다.
+
+Supabase 프로젝트를 준비한 뒤 PowerShell에서 CLI 로그인, 프로젝트 연결, 마이그레이션 적용을 진행합니다.
+
+```powershell
+npx.cmd --yes supabase@3.7.0 login
+npx.cmd --yes supabase@3.7.0 link --project-ref <project-ref>
+npx.cmd --yes supabase@3.7.0 db push --remote
+```
+
+`<project-ref>`와 데이터베이스 암호는 Supabase 프로젝트에서 확인합니다. `db push`가 적용할 migration 목록을 확인한 뒤 승인하세요. 연결이 완료되기 전에는 마이그레이션을 원격 DB에 적용하지 마세요.
 
 ## 페이지 경로
 
@@ -44,7 +58,7 @@ URL과 publishable key만 브라우저 공개 환경변수로 사용합니다. `
 | `/courses` | 수강·시간표 준비 화면 |
 | `/activities` | 교내 활동 준비 화면 |
 | `/planner` | 내 계획 준비 화면 |
-| `/settings` | 학과·입학연도·관심 분야 입력 및 기본 검증 |
+| `/settings` | 로그인한 사용자 프로필 조회·저장 |
 | `/login` | Supabase Auth 로그인 화면 |
 | `/signup` | Supabase Auth 회원가입 화면 |
 
@@ -56,12 +70,14 @@ src/
   components/          공통 레이아웃, 페이지 UI, 재사용 UI
   data/                대시보드 화면 예시 데이터
   lib/supabase/        Supabase 공개 설정과 서버 클라이언트
-  types/               대시보드 연결 타입
+  types/               대시보드 및 profiles DB 타입
+supabase/
+  migrations/          profiles 테이블과 RLS migration
 ```
 
 ## 팀원 연결 지점
 
-- **A 담당(초기 기반)**: 공통 레이아웃·컴포넌트, Auth, 설정 화면. 인증 서버 액션은 `src/app/actions/auth.ts`, 서버 클라이언트는 `src/lib/supabase/server.ts`에 있습니다.
+- **A 담당(기반·Auth·프로필)**: 공통 레이아웃·컴포넌트, Supabase Auth, 보호 경로, 사용자 프로필 설정. 인증 액션은 `src/app/actions/auth.ts`, 프로필 저장은 `src/app/actions/profile.ts`, 세션·경로 보호는 `src/lib/supabase/proxy.ts`, DB 정책은 `supabase/migrations/`에 있습니다.
 - **학점·졸업 담당**: `src/types/dashboard.ts`의 영역별 학점 타입을 실제 도메인 응답으로 연결하고, `/graduation`과 `/courses` 준비 화면을 확장합니다. 화면이 사용하는 예시 provider는 `src/data/dashboard-example.ts`입니다.
 - **HEXA 담당**: `DashboardData.hexa`를 실제 인정·대기 데이터 응답으로 교체하고 교내 활동 영역에 연결합니다.
 - **교내 활동 검색·추천 담당**: `DashboardData.recommendations` 타입을 검색 결과와 추천 API에 연결합니다. 모집 정보는 검증된 원본 데이터가 준비된 뒤 표시합니다.
