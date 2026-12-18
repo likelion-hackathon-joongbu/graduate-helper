@@ -37,7 +37,7 @@ URL과 publishable key만 브라우저 공개 환경변수로 사용합니다. D
 
 ## 사용자 프로필 DB 마이그레이션
 
-`supabase/migrations/20261218083222_create_user_profiles.sql`은 `auth.users.id`에 연결된 `public.profiles` 테이블과 RLS 정책을 만듭니다. 로그인 사용자는 자신의 학과, 입학연도, 관심 분야만 조회·등록·수정할 수 있습니다. 설정 화면은 서버에서 로그인 사용자를 확인해 해당 프로필을 읽고 저장하며, 현재 세션만 로그아웃합니다.
+`supabase/migrations/20261218114329_create_user_profiles.sql`은 `auth.users.id`에 연결된 `public.profiles` 테이블과 RLS 정책을 만듭니다. 로그인 사용자는 자신의 학과, 입학연도, 관심 분야만 조회·등록·수정할 수 있습니다. 설정 화면은 서버에서 로그인 사용자를 확인해 해당 프로필을 읽고 저장하며, 현재 세션만 로그아웃합니다.
 
 원격 DB에 연결하기 전에 PowerShell에서 CLI 로그인과 프로젝트 연결을 진행하고, 현재 migration 기록과 적용 예정 내용을 먼저 확인합니다. CLI 로그인·link가 암호 입력을 요구하면 로컬 터미널 입력란에만 입력하세요.
 
@@ -75,6 +75,7 @@ npx.cmd --yes supabase@3.7.0 db push --remote
 ```text
 src/
   app/                 App Router 경로와 auth callback
+  proxy.ts             Supabase 세션 갱신과 보호 경로 진입점
   components/          공통 레이아웃, 페이지 UI, 재사용 UI
   data/                대시보드 화면 예시 데이터
   lib/supabase/        Supabase 공개 설정과 서버 클라이언트
@@ -85,7 +86,7 @@ supabase/
 
 ## 팀원 연결 지점
 
-- **A 담당(기반·Auth·프로필)**: 공통 레이아웃·컴포넌트, Supabase Auth, 보호 경로, 사용자 프로필 설정. 인증 액션은 `src/app/actions/auth.ts`, 프로필 저장은 `src/app/actions/profile.ts`, 세션·경로 보호는 `src/lib/supabase/proxy.ts`, DB 정책은 `supabase/migrations/`에 있습니다.
+- **A 담당(기반·Auth·프로필)**: 공통 레이아웃·컴포넌트, Supabase Auth, 보호 경로, 사용자 프로필 설정. 인증 액션은 `src/app/actions/auth.ts`, 프로필 저장은 `src/app/actions/profile.ts`, Next.js Proxy 진입점은 `src/proxy.ts`, 세션 갱신 로직은 `src/lib/supabase/proxy.ts`, DB 정책은 `supabase/migrations/`에 있습니다.
 - **학점·졸업 담당**: `src/types/dashboard.ts`의 영역별 학점 타입을 실제 도메인 응답으로 연결하고, `/graduation`과 `/courses` 준비 화면을 확장합니다. 화면이 사용하는 예시 provider는 `src/data/dashboard-example.ts`입니다.
 - **HEXA 담당**: `DashboardData.hexa`를 실제 인정·대기 데이터 응답으로 교체하고 교내 활동 영역에 연결합니다.
 - **교내 활동 검색·추천 담당**: `DashboardData.recommendations` 타입을 검색 결과와 추천 API에 연결합니다. 모집 정보는 검증된 원본 데이터가 준비된 뒤 표시합니다.
