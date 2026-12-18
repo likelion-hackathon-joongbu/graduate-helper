@@ -19,34 +19,42 @@ npm.cmd run dev
 
 ## 환경변수와 Supabase Auth
 
-1. Supabase 프로젝트의 **Connect** 화면에서 프로젝트 URL과 publishable key를 확인합니다.
-2. `.env.example`을 `.env.local`로 복사하고 `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` 값을 입력합니다.
+1. GradHelper용 Supabase 프로젝트를 만들거나 사용할 프로젝트를 선택합니다. 프로젝트 ref와 이름을 확인해 다른 프로젝트에 연결하지 않도록 합니다.
+2. 프로젝트의 **Connect** 화면에서 Project URL과 publishable key를 확인합니다.
+3. `.env.example`을 `.env.local`로 복사하고 `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` 값을 입력합니다. 이 파일은 Git에서 제외됩니다.
 
    ```powershell
    Copy-Item .env.example .env.local
    ```
 
-3. `NEXT_PUBLIC_SITE_URL`을 로컬 주소로 설정합니다.
-4. Supabase Auth의 URL Configuration에 `http://localhost:3000`과 `http://localhost:3000/auth/callback`을 허용 주소로 등록합니다.
-5. `npm.cmd run dev`를 다시 실행합니다. 프로덕션 빌드에서는 빌드 전에 환경변수를 설정합니다.
+4. `NEXT_PUBLIC_SITE_URL`을 로컬 주소로 설정합니다.
+5. Supabase Auth의 URL Configuration에 Site URL `http://localhost:3000`과 Redirect URL `http://localhost:3000/auth/callback`을 등록합니다.
+6. `npm.cmd run dev`를 다시 실행합니다. 프로덕션 빌드에서는 빌드 전에 환경변수를 설정합니다.
 
-URL과 publishable key만 브라우저 공개 환경변수로 사용합니다. `service_role` 또는 secret key는 만들거나 클라이언트에 포함하지 않습니다. 환경변수가 없으면 로그인·회원가입이 비활성화되며, 성공을 가장하지 않습니다. `proxy.ts`가 Supabase 세션 쿠키를 갱신합니다. 이메일 확인 설정에 따라 가입 후 확인 메일이 필요할 수 있습니다.
+URL과 publishable key만 브라우저 공개 환경변수로 사용합니다. DB 암호, access token, `service_role` 또는 secret key를 `.env.local`, 명령 인자, Git, 채팅에 넣지 않습니다. 환경변수가 없으면 로그인·회원가입이 비활성화되며, 성공을 가장하지 않습니다. `proxy.ts`가 Supabase 세션 쿠키를 갱신합니다. 이메일 확인 설정에 따라 가입 후 확인 메일이 필요할 수 있습니다.
 
 `/dashboard`, `/graduation`, `/courses`, `/activities`, `/planner`, `/settings`는 로그인한 사용자만 볼 수 있습니다. `/demo`는 로그인 없이 예시 화면을 확인할 수 있습니다.
 
 ## 사용자 프로필 DB 마이그레이션
 
-`supabase/migrations/20261218083222_create_user_profiles.sql`은 `auth.users.id`에 연결된 `public.profiles` 테이블과 RLS 정책을 만듭니다. 로그인 사용자는 자신의 학과, 입학연도, 관심 분야만 조회·등록·수정할 수 있습니다. 설정 화면은 서버에서 로그인 사용자를 확인해 해당 프로필을 읽고 저장합니다.
+`supabase/migrations/20261218083222_create_user_profiles.sql`은 `auth.users.id`에 연결된 `public.profiles` 테이블과 RLS 정책을 만듭니다. 로그인 사용자는 자신의 학과, 입학연도, 관심 분야만 조회·등록·수정할 수 있습니다. 설정 화면은 서버에서 로그인 사용자를 확인해 해당 프로필을 읽고 저장하며, 현재 세션만 로그아웃합니다.
 
-Supabase 프로젝트를 준비한 뒤 PowerShell에서 CLI 로그인, 프로젝트 연결, 마이그레이션 적용을 진행합니다.
+원격 DB에 연결하기 전에 PowerShell에서 CLI 로그인과 프로젝트 연결을 진행하고, 현재 migration 기록과 적용 예정 내용을 먼저 확인합니다. CLI 로그인·link가 암호 입력을 요구하면 로컬 터미널 입력란에만 입력하세요.
 
 ```powershell
 npx.cmd --yes supabase@3.7.0 login
 npx.cmd --yes supabase@3.7.0 link --project-ref <project-ref>
+npx.cmd --yes supabase@3.7.0 migration list --remote
+npx.cmd --yes supabase@3.7.0 db push --remote --dry-run
+```
+
+적용 전 Supabase Dashboard의 Table Editor 또는 연결된 Supabase 도구에서 기존 `public.profiles` 테이블과 데이터를 확인합니다. 원격 migration 기록이나 기존 스키마가 예상과 다르면 `db push`를 진행하지 말고 먼저 스키마 차이를 검토합니다. 이 저장소의 프로필 migration에는 기존 테이블·데이터를 삭제하는 SQL이 없습니다. 대상 프로젝트와 dry-run 결과를 확인한 뒤에만 아래 명령으로 pending migration을 적용합니다.
+
+```powershell
 npx.cmd --yes supabase@3.7.0 db push --remote
 ```
 
-`<project-ref>`와 데이터베이스 암호는 Supabase 프로젝트에서 확인합니다. `db push`가 적용할 migration 목록을 확인한 뒤 승인하세요. 연결이 완료되기 전에는 마이그레이션을 원격 DB에 적용하지 마세요.
+`<project-ref>`는 Supabase 프로젝트 URL 또는 Dashboard URL에서 확인합니다. DB 암호나 token을 `--password`, `--token` 인자나 로그에 넣지 마세요. 연결이 완료되고 기존 스키마 및 dry-run 목록을 검토하기 전에는 원격 DB에 migration을 적용하지 마세요.
 
 ## 페이지 경로
 

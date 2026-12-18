@@ -53,3 +53,13 @@ export async function signUpAction(previous: AuthActionState = emptyState, formD
   if (data.session) redirect("/dashboard");
   return { message: "가입 요청을 보냈습니다. 이메일 인증을 마친 뒤 로그인해 주세요.", error: false };
 }
+
+export async function signOutAction(): Promise<never> {
+  if (!isSupabaseConfigured()) redirect("/demo");
+
+  const supabase = await createSupabaseServerClient();
+  const { error } = await supabase.auth.signOut({ scope: "local" });
+  if (error) redirect("/settings?auth=signout-error");
+
+  redirect("/login?auth=signed-out");
+}
