@@ -109,6 +109,15 @@ node --test src/lib/courses.test.mjs
 
 ### Canvas 과목 가져오기 (개발용 Chrome 확장 프로그램)
 
+수강 화면의 **확장 프로그램 다운로드** 버튼에서 설치용 ZIP을 받을 수 있습니다. 압축을 푼 뒤 화면에 표시되는 설치 방법을 따라 개발자 모드로 로드합니다. 스토어 등록 전 개발용 버전이며 로컬 3000번 포트에서만 연결됩니다.
+
+`extension/lms`의 파일을 변경하면 다운로드 파일도 갱신합니다. 저장소 루트에서 다음 명령으로 ZIP 내부에 `manifest.json`과 스크립트가 바로 들어가도록 다시 만듭니다.
+
+```bash
+rm -f public/downloads/gradhelper-lms-extension.zip
+zip -j -X public/downloads/gradhelper-lms-extension.zip extension/lms/manifest.json extension/lms/background.js extension/lms/canvas.js extension/lms/dashboard.js
+```
+
 이 기능은 [중부대 Canvas](https://ccanvas.joongbu.ac.kr/)의 로그인된 브라우저 세션을 사용합니다. 학교의 `/mypage`는 Canvas 앞단의 별도 사이트입니다. 아이디·비밀번호·OTP를 입력받지 않고, 과제와 성적을 별도 조회하지 않습니다. Canvas 과목 목록 응답에서 과목명·Canvas 코드·학기 정보만 사용하며 사용자가 선택한 학기의 과목을 이 브라우저에 저장합니다. 로그인 쿠키나 토큰은 GradHelper로 전달하지 않습니다.
 
 1. Chrome 또는 Edge에서 `chrome://extensions`(Edge는 `edge://extensions`)를 열고 개발자 모드를 켭니다.
