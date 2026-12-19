@@ -5,9 +5,10 @@ export type Meeting = { day: string; start: string; end: string; location: strin
 
 // Fields shared with feat/graduation-hexa's CourseRecord; extra fields support the timetable.
 export type Course = {
-  id: string; courseCode: string; name: string; credits: number; category: CreditCategory;
-  topicGroup?: string; status: CourseStatus; equivalenceKey?: string; recognitionUncertain?: boolean;
+  id: string; courseCode: string; name: string; credits: number | null; category: CreditCategory | null;
+  topicGroup?: string; status: CourseStatus | "unknown"; equivalenceKey?: string; recognitionUncertain?: boolean;
   year: number; semester: Semester; meetings: Meeting[];
+  canvasCourseId?: string;
 };
 
 export const categories: Record<CreditCategory, string> = {
@@ -25,7 +26,7 @@ export const topics = ["언어와 문학", "역사와 철학", "사회와 공동
 function eligible(courses: Course[], plan: boolean) {
   const relevant = courses.filter(c => c.status === "completed" || (plan && (c.status === "in_progress" || c.status === "planned")));
   const duplicates = (value: string, get: (c: Course) => string | undefined) => !!value && relevant.filter(c => get(c) === value).length > 1;
-  return relevant.filter(c => !c.recognitionUncertain && c.id && c.courseCode && Number.isFinite(c.credits) && c.credits >= 0 &&
+  return relevant.filter(c => !c.recognitionUncertain && c.id && c.courseCode && typeof c.credits === "number" && Number.isFinite(c.credits) && c.credits >= 0 && c.category !== null &&
     !duplicates(c.id, x => x.id) && !duplicates(c.courseCode, x => x.courseCode) &&
     !duplicates(c.equivalenceKey ?? "", x => x.equivalenceKey));
 }
@@ -33,10 +34,10 @@ function eligible(courses: Course[], plan: boolean) {
 export function summarizeCourses(courses: Course[]) {
   const confirmed = eligible(courses, false);
   const planned = eligible(courses, true);
-  const sum = (list: Course[]) => list.reduce((total, c) => total + c.credits, 0);
+  const sum = (list: Course[]) => list.reduce((total, c) => total + (c.credits ?? 0), 0);
   return {
     earned: sum(confirmed), withPlan: sum(planned),
-    excluded: courses.filter(c => ["completed", "in_progress", "planned"].includes(c.status) && !planned.includes(c)),
+    excluded: courses.filter(c => c.status === "unknown" || (["completed", "in_progress", "planned"].includes(c.status) && !planned.includes(c))),
     areas: Object.entries(categories).map(([key, label]) => ({ id: key, label,
       earnedCredits: sum(confirmed.filter(c => c.category === key)),
       withPlan: sum(planned.filter(c => c.category === key)) })),
