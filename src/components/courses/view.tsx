@@ -26,7 +26,7 @@ function CourseForm({ initial, onClose }: { initial?: Course; onClose: () => voi
     if (!value("courseCode") || !value("name") || !value("credits") || !category || !value("status") || !Number.isFinite(credits) || credits < 0 || credits > 30 || !Number.isInteger(year) || year < 2000 || year > 2100) {
       setError("과목명, 과목코드, 0~30학점 및 2000~2100년을 확인해 주세요."); return;
     }
-    if (meetings.some(m => !m.start || !m.end || m.start >= m.end)) { setError("수업 종료 시간은 시작 시간보다 늦어야 합니다."); return; }
+    if (meetings.some(m => !(m.periods?.length && !m.start && !m.end) && (!m.start || !m.end || m.start >= m.end))) { setError("수업 시작과 종료 시간을 모두 입력하고 종료 시간이 더 늦은지 확인해 주세요."); return; }
     const course: Course = {
       id: initial?.id ?? crypto.randomUUID(), courseCode: value("courseCode"), name: value("name"), credits, category,
       year, semester: value("semester") as Semester, status: value("status") as CourseStatus,
@@ -34,11 +34,12 @@ function CourseForm({ initial, onClose }: { initial?: Course; onClose: () => voi
       equivalenceKey: value("equivalenceKey") || undefined,
       recognitionUncertain: form.get("recognitionUncertain") === "on", meetings,
       canvasCourseId: initial?.canvasCourseId,
+      syllabusDetails: initial?.syllabusDetails,
     };
     if (save(initial ? courses.map(c => c.id === initial.id ? course : c) : [...courses, course])) onClose();
   }
   function updateMeeting(index: number, field: keyof Meeting, value: string) {
-    setMeetings(meetings.map((m, i) => i === index ? { ...m, [field]: value } : m));
+    setMeetings(meetings.map((m, i) => i === index ? { ...m, [field]: field === "end" && value === "00:00" && m.periods?.includes(15) ? "24:00" : value } : m));
   }
   return <Card className="p-5 sm:p-6"><h2 className="mb-4 text-lg font-bold">{initial ? "과목 수정" : "과목 추가"}</h2>
     <form onSubmit={submit} className="grid gap-4">
@@ -57,10 +58,11 @@ function CourseForm({ initial, onClose }: { initial?: Course; onClose: () => voi
       <fieldset className="grid gap-3"><legend className="mb-2 text-sm font-bold">수업 시간 (선택)</legend>
         {meetings.map((m, i) => <div key={i} className="grid gap-2 sm:grid-cols-[90px_1fr_1fr_1fr_auto]">
           <label className={labelStyle}>요일<SelectInput value={m.day} onChange={e => updateMeeting(i, "day", e.target.value)}>{days.map(d => <option key={d}>{d}</option>)}</SelectInput></label>
-          <label className={labelStyle}>시작<TextInput type="time" required value={m.start} onChange={e => updateMeeting(i, "start", e.target.value)} /></label>
-          <label className={labelStyle}>종료<TextInput type="time" required value={m.end} onChange={e => updateMeeting(i, "end", e.target.value)} /></label>
+          <label className={labelStyle}>시작<TextInput type="time" required={!m.periods?.length} value={m.start} onChange={e => updateMeeting(i, "start", e.target.value)} /></label>
+          <label className={labelStyle}>{m.end === "24:00" ? "종료 (다음 날)" : "종료"}<TextInput type="time" required={!m.periods?.length} value={m.end === "24:00" ? "00:00" : m.end} onChange={e => updateMeeting(i, "end", e.target.value)} /></label>
           <label className={labelStyle}>강의실<TextInput value={m.location} onChange={e => updateMeeting(i, "location", e.target.value)} /></label>
           <Button type="button" variant="ghost" className="self-end" onClick={() => setMeetings(meetings.filter((_, n) => n !== i))}>시간 삭제</Button>
+          {Boolean(m.periods?.length) && <p className="text-xs text-[#718078] sm:col-span-5">LMS 교시: {m.periods?.join(", ")}교시{m.start && m.end ? "" : " · 시각 확인 필요"}</p>}
         </div>)}
         <div><Button type="button" variant="secondary" size="sm" onClick={() => setMeetings([...meetings, emptyMeeting()])}>+ 수업 시간 추가</Button></div>
       </fieldset>
@@ -87,7 +89,7 @@ function CoursesViewContent() {
   const summary = summarizeCourses(courses);
   const semesterKeys = Array.from(new Set(courses.map(c => `${c.year}|${c.semester}`))).sort().reverse();
   const visible = courses.filter(c => filter === "all" || `${c.year}|${c.semester}` === filter);
-  const timetable = visible.filter(c => c.status === "in_progress" || c.status === "planned").flatMap(c => c.meetings.map(m => ({ course: c, meeting: m })));
+  const timetable = visible.filter(c => c.status === "in_progress" || c.status === "planned" || (c.status === "unknown" && c.canvasCourseId)).flatMap(c => c.meetings.map(m => ({ course: c, meeting: m })));
   const hasOverlap = timetable.some((a, i) => timetable.some((b, j) => i < j && a.course.year === b.course.year && a.course.semester === b.course.semester && overlaps(a.meeting, b.meeting)));
   return <div className="grid gap-6">
     <div className="flex flex-wrap items-start justify-between gap-3"><div><h1 className="text-2xl font-bold">수강 · 시간표</h1><p className="mt-2 text-sm text-[#718078]">과목을 직접 입력하면 학점과 시간표가 갱신됩니다.</p></div><Button disabled={!ready} onClick={() => setEditing("new")}>+ 과목 추가</Button></div>
@@ -100,7 +102,7 @@ function CoursesViewContent() {
     <p className="text-xs text-[#718078]">이수 완료는 확정, 수강 중·예정은 계획에 포함합니다. 취소·미취득과 중복 또는 인정 확인이 필요한 기록은 집계하지 않습니다. 학교의 최종 인정 학점과 다를 수 있습니다.</p>
     {editing && <CourseForm key={editing === "new" ? "new" : editing.id} initial={editing === "new" ? undefined : editing} onClose={() => setEditing(null)} />}
     <div className="flex flex-wrap items-end justify-between gap-3"><h2 className="text-lg font-bold">학기별 과목</h2><label className={labelStyle}>학기 선택<SelectInput value={filter} onChange={e => setFilter(e.target.value)}><option value="all">전체 학기</option>{semesterKeys.map(key => { const c = courses.find(course => `${course.year}|${course.semester}` === key)!; return <option key={key} value={key}>{semesterName(c)}</option>; })}</SelectInput></label></div>
-    {!visible.length ? <Card className="p-5 text-sm text-[#718078]">표시할 과목이 없습니다. 과목을 추가해 주세요.</Card> : <div className="grid gap-3">{visible.map(c => <Card key={c.id} className="flex flex-wrap items-center justify-between gap-3 p-4"><div><h3 className="font-bold">{c.name} <span className="text-xs text-[#718078]">{c.courseCode || "과목코드 확인 필요"}</span></h3><p className="mt-1 text-sm text-[#718078]">{semesterName(c)} · {c.category ? categories[c.category] : "이수구분 확인 필요"} · {c.credits === null ? "학점 확인 필요" : `${c.credits}학점`} · {c.status === "unknown" ? "이수 상태 확인 필요" : statuses[c.status]}</p>{summary.excluded.includes(c) && <p className="mt-1 text-xs text-amber-700">중복 또는 인정 여부 확인 필요 · 집계 보류</p>}</div><div className="flex gap-2"><Button size="sm" variant="secondary" onClick={() => setEditing(c)}>수정</Button><Button size="sm" variant="ghost" onClick={() => { if (window.confirm(`'${c.name}' 과목을 삭제할까요?`)) save(courses.filter(x => x.id !== c.id)); }}>삭제</Button></div></Card>)}</div>}
-    <section><h2 className="text-lg font-bold">주간 시간표</h2><p className="mt-1 text-sm text-[#718078]">선택한 학기의 수강 중·예정 과목을 요일별로 표시합니다.</p>{hasOverlap && <p role="alert" className="mt-2 text-sm text-amber-700">같은 학기에 겹치는 수업 시간이 있습니다.</p>}<div className="mt-3 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">{days.map(day => <Card key={day} className="p-4"><h3 className="font-bold">{day}요일</h3>{timetable.filter(x => x.meeting.day === day).sort((a,b) => a.meeting.start.localeCompare(b.meeting.start)).map(({course, meeting}, index) => <div key={`${course.id}-${index}`} className="mt-3 rounded-xl bg-[#eaf5ed] p-3 text-sm"><p className="font-bold">{course.name}</p><p>{meeting.start}–{meeting.end} {meeting.location}</p><p className="text-xs text-[#718078]">{semesterName(course)}</p></div>)}{!timetable.some(x => x.meeting.day === day) && <p className="mt-3 text-xs text-[#98a29b]">수업 없음</p>}</Card>)}</div></section>
+    {!visible.length ? <Card className="p-5 text-sm text-[#718078]">표시할 과목이 없습니다. 과목을 추가해 주세요.</Card> : <div className="grid gap-3">{visible.map(c => <Card key={c.id} className="flex flex-wrap items-start justify-between gap-3 p-4"><div className="min-w-0 flex-1"><h3 className="font-bold">{c.name} <span className="text-xs text-[#718078]">{c.courseCode || "과목코드 확인 필요"}</span></h3><p className="mt-1 text-sm text-[#718078]">{semesterName(c)} · {c.category ? categories[c.category] : "이수구분 확인 필요"} · {c.credits === null ? "학점 확인 필요" : `${c.credits}학점`} · {c.status === "unknown" ? "이수 상태 확인 필요" : statuses[c.status]}</p>{summary.excluded.includes(c) && <p className="mt-1 text-xs text-amber-700">중복 또는 인정 여부 확인 필요 · 집계 보류</p>}{c.syllabusDetails && <details className="mt-3 text-sm text-[#54635a]"><summary className="cursor-pointer font-semibold text-[#176b45]">강의계획서 정보</summary>{c.syllabusDetails.courseName && <p className="mt-2">계획서 과목명: {c.syllabusDetails.courseName}</p>}{c.syllabusDetails.courseCode && <p className="mt-1">계획서 과목코드: {c.syllabusDetails.courseCode}</p>}{c.syllabusDetails.instructor && <p className="mt-1">담당교수: {c.syllabusDetails.instructor}</p>}{c.syllabusDetails.categoryLabel && <p className="mt-1">계획서 이수구분: {c.syllabusDetails.categoryLabel}</p>}{c.syllabusDetails.overview && <p className="mt-2 whitespace-pre-wrap leading-6">{c.syllabusDetails.overview}</p>}</details>}</div><div className="flex gap-2"><Button size="sm" variant="secondary" onClick={() => setEditing(c)}>수정</Button><Button size="sm" variant="ghost" onClick={() => { if (window.confirm(`'${c.name}' 과목을 삭제할까요?`)) save(courses.filter(x => x.id !== c.id)); }}>삭제</Button></div></Card>)}</div>}
+    <section><h2 className="text-lg font-bold">주간 시간표</h2><p className="mt-1 text-sm text-[#718078]">수강 중·예정 과목과 이수 상태를 확인하지 않은 LMS 과목을 표시합니다. LMS 교시는 1교시 09:10, 수업 50분·휴식 10분 기준으로 계산합니다.</p>{hasOverlap && <p role="alert" className="mt-2 text-sm text-amber-700">같은 학기에 겹치는 수업 시간이 있습니다.</p>}<div className="mt-3 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">{days.map(day => <Card key={day} className="p-4"><h3 className="font-bold">{day}요일</h3>{timetable.filter(x => x.meeting.day === day).sort((a,b) => (a.meeting.periods?.[0] ?? 99) - (b.meeting.periods?.[0] ?? 99) || a.meeting.start.localeCompare(b.meeting.start)).map(({course, meeting}, index) => <div key={`${course.id}-${index}`} className="mt-3 rounded-xl bg-[#eaf5ed] p-3 text-sm"><p className="font-bold">{course.name}</p><p>{meeting.periods?.length ? `${meeting.periods.join(", ")}교시` : ""}{meeting.start && meeting.end ? ` ${meeting.start}–${meeting.end === "24:00" ? "다음 날 00:00" : meeting.end}` : " · 시각 확인 필요"} {meeting.location}</p><p className="text-xs text-[#718078]">{semesterName(course)}{course.status === "unknown" ? " · 이수 상태 확인 필요" : ""}</p></div>)}{!timetable.some(x => x.meeting.day === day) && <p className="mt-3 text-xs text-[#98a29b]">수업 없음</p>}</Card>)}</div></section>
   </div>;
 }

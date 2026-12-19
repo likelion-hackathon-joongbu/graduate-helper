@@ -28,8 +28,10 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   if (message?.type !== "GET_CANVAS_COURSES") return;
   let senderUrl;
   try { senderUrl = new URL(sender.url); } catch { sendResponse({ ok: false, error: "요청 화면을 확인할 수 없습니다." }); return; }
-  if (sender.id !== chrome.runtime.id || !sender.tab?.id || senderUrl.protocol !== "http:" ||
-      !["localhost", "127.0.0.1"].includes(senderUrl.hostname) || senderUrl.port !== "3000" || senderUrl.pathname !== "/courses" ||
+  // The content script checks the current route. sender.url may still be the
+  // document's initial URL after Next.js client-side navigation.
+  if (sender.id !== chrome.runtime.id || typeof sender.tab?.id !== "number" || sender.frameId !== 0 || senderUrl.protocol !== "http:" ||
+      !["localhost", "127.0.0.1"].includes(senderUrl.hostname) || senderUrl.port !== "3000" ||
       !/^[a-f0-9-]{36}$/.test(message.requestId ?? "")) {
     sendResponse({ ok: false, error: "허용되지 않은 요청입니다." }); return;
   }

@@ -1,10 +1,10 @@
 "use client";
 
-import { createContext, useContext, useEffect, useMemo, useState, useSyncExternalStore, type ReactNode } from "react";
+import { createContext, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import type { Course } from "@/lib/courses";
 import { courseKey, hasLegacyCourses, importLegacyCourses, readCourses } from "@/lib/course-storage";
 
-type CourseContext = { editorKey: string; courses: Course[]; ready: boolean; error: string; hasLegacy: boolean; importLegacy: () => number | null; save: (courses: Course[]) => boolean };
+type CourseContext = { editorKey: string; courses: Course[]; ready: boolean; error: string; hasLegacy: boolean; importLegacy: () => number | null; save: (courses: Course[]) => boolean; update: (transform: (courses: Course[]) => Course[]) => boolean };
 const Context = createContext<CourseContext | null>(null);
 const empty = { courses: [] as Course[], ready: false, error: "", hasLegacy: false };
 const invalid = { courses: [] as Course[], ready: false, error: "저장된 과목을 읽지 못했습니다. 브라우저 저장소를 확인해 주세요.", hasLegacy: false };
@@ -38,20 +38,30 @@ function makeStore(userId: string | null) {
 function UserCourses({ userId, editorKey, sessionError, children }: { userId: string | null; editorKey: string; sessionError: string; children: ReactNode }) {
   const store = useMemo(() => makeStore(userId), [userId]);
   const { courses, ready, error: loadError, hasLegacy } = useSyncExternalStore(store.subscribe, store.getSnapshot, () => empty);
+  const currentAccess = useRef<{ userId: string | null; ready: boolean }>({ userId: null, ready: false });
+  useLayoutEffect(() => {
+    currentAccess.current = { userId, ready };
+    return () => { currentAccess.current = { userId: null, ready: false }; };
+  }, [userId, ready]);
   const [errorState, setErrorState] = useState<{ userId: string | null; message: string }>({ userId: null, message: "" });
   const [importedFor, setImportedFor] = useState<string | null>(null);
   const setError = (message: string) => setErrorState({ userId, message });
-  function save(next: Course[]) {
-    if (!userId || !ready) return false;
+  function update(transform: (courses: Course[]) => Course[]) {
+    if (!userId || !ready || currentAccess.current.userId !== userId || !currentAccess.current.ready) return false;
     try {
-      localStorage.setItem(courseKey(userId), JSON.stringify(next));
-      window.dispatchEvent(new Event("gradhelper-courses"));
+      const current = readCourses(localStorage, userId);
+      const next = transform(current);
+      if (next !== current) {
+        localStorage.setItem(courseKey(userId), JSON.stringify(next));
+        window.dispatchEvent(new Event("gradhelper-courses"));
+      }
       setError("");
       return true;
     } catch { setError("브라우저에 저장하지 못했습니다. 저장 공간과 설정을 확인해 주세요."); return false; }
   }
+  function save(next: Course[]) { return update(() => next); }
   function importLegacy() {
-    if (!userId || !ready) return null;
+    if (!userId || !ready || currentAccess.current.userId !== userId || !currentAccess.current.ready) return null;
     try {
       const count = importLegacyCourses(localStorage, userId);
       window.dispatchEvent(new Event("gradhelper-courses"));
@@ -61,7 +71,7 @@ function UserCourses({ userId, editorKey, sessionError, children }: { userId: st
     } catch { setError("기존 기록을 가져오지 못했습니다. 원본은 그대로 보관됩니다. 브라우저 저장소와 데이터 형식을 확인해 주세요."); return null; }
   }
   const error = errorState.userId === userId ? errorState.message : "";
-  return <Context.Provider value={{ editorKey, courses, ready, error: error || loadError || sessionError, save, hasLegacy: hasLegacy && importedFor !== userId, importLegacy }}>{children}</Context.Provider>;
+  return <Context.Provider value={{ editorKey, courses, ready, error: error || loadError || sessionError, save, update, hasLegacy: hasLegacy && importedFor !== userId, importLegacy }}>{children}</Context.Provider>;
 }
 
 export function CourseProvider({ children }: { children: ReactNode }) {
