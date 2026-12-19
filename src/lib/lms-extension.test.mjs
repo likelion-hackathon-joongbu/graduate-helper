@@ -6,6 +6,7 @@ import { JSDOM } from "jsdom";
 
 const canvasSource = await readFile(new URL("../../extension/lms/canvas.js", import.meta.url), "utf8");
 const backgroundSource = await readFile(new URL("../../extension/lms/background.js", import.meta.url), "utf8");
+const dashboardSource = await readFile(new URL("../../extension/lms/dashboard.js", import.meta.url), "utf8");
 
 function loadCanvas(fetch, pageFetch = async () => new Response("", { status: 404 })) {
   let listener;
@@ -119,12 +120,31 @@ test("확장 프로그램은 로컬 과목 화면에서 온 요청만 Canvas로 
   const chrome = { runtime: { id: "extension-id", onMessage: { addListener: callback => { listener = callback; } } },
     tabs: { query: async () => { queries++; return [{ id: 5, status: "complete" }]; }, sendMessage: async () => ({ ok: true, courses: [] }) } };
   vm.runInNewContext(backgroundSource, { chrome, URL });
-  const send = (url) => new Promise(resolve => listener({ type: "GET_CANVAS_COURSES", requestId: "12345678-1234-1234-1234-123456789012" }, { id: "extension-id", tab: { id: 1 }, url }, resolve));
+  const send = (url, frameId = 0) => new Promise(resolve => listener({ type: "GET_CANVAS_COURSES", requestId: "12345678-1234-1234-1234-123456789012" }, { id: "extension-id", tab: { id: 1 }, frameId, url }, resolve));
   assert.equal((await send("https://example.test/courses")).ok, false);
   assert.equal((await send("http://localhost:3001/courses")).ok, false);
+  assert.equal((await send("http://localhost:3000/courses", 1)).ok, false);
   assert.equal(queries, 0);
   assert.equal((await send("http://localhost:3000/courses")).ok, true);
-  assert.equal(queries, 1);
+  assert.equal((await send("http://localhost:3000/dashboard")).ok, true);
+  assert.equal(queries, 2);
+});
+
+test("홈에서 수강 화면으로 이동한 뒤에만 콘텐츠 스크립트가 요청을 전달한다", () => {
+  let receive;
+  let sent = 0;
+  const window = { location: { origin: "http://localhost:3000", pathname: "/dashboard" },
+    addEventListener: (type, listener) => { if (type === "message") receive = listener; }, postMessage: () => {} };
+  const chrome = { runtime: { sendMessage: (_message, callback) => { sent++; callback({ ok: true }); } } };
+  vm.runInNewContext(dashboardSource, { window, chrome });
+  const event = { source: window, origin: window.location.origin, data: { source: "gradhelper-page", type: "GET_CANVAS_COURSES", requestId: "12345678-1234-1234-1234-123456789012" } };
+  receive(event);
+  assert.equal(sent, 0);
+  window.location.pathname = "/courses";
+  receive(event);
+  assert.equal(sent, 1);
+  receive({ ...event, origin: "https://example.test" });
+  assert.equal(sent, 1);
 });
 
 test("Canvas 탭 검색이 비어도 임시 탭으로 읽고 자신이 연 탭만 닫는다", async () => {
@@ -140,7 +160,7 @@ test("Canvas 탭 검색이 비어도 임시 탭으로 읽고 자신이 연 탭�
     } };
   vm.runInNewContext(backgroundSource, { chrome, URL, setTimeout: callback => callback() });
   const result = await new Promise(resolve => listener({ type: "GET_CANVAS_COURSES", requestId: "12345678-1234-1234-1234-123456789012" },
-    { id: "extension-id", tab: { id: 1 }, url: "http://localhost:3000/courses" }, resolve));
+    { id: "extension-id", tab: { id: 1 }, frameId: 0, url: "http://localhost:3000/courses" }, resolve));
   assert.equal(result.ok, true);
   assert.equal(attempts, 2);
   assert.deepEqual(removed, [7]);
@@ -152,6 +172,6 @@ test("로딩 중인 Canvas 탭도 사용할 수 있다", async () => {
     tabs: { query: async () => [{ id: 9, status: "loading" }], sendMessage: async id => ({ ok: id === 9, courses: [] }) } };
   vm.runInNewContext(backgroundSource, { chrome, URL });
   const result = await new Promise(resolve => listener({ type: "GET_CANVAS_COURSES", requestId: "12345678-1234-1234-1234-123456789012" },
-    { id: "extension-id", tab: { id: 1 }, url: "http://localhost:3000/courses" }, resolve));
+    { id: "extension-id", tab: { id: 1 }, frameId: 0, url: "http://localhost:3000/courses" }, resolve));
   assert.equal(result.ok, true);
 });
