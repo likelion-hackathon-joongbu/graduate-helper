@@ -1,33 +1,70 @@
 (() => {
   if (location.origin !== "https://ccanvas.joongbu.ac.kr") return;
-  function readClassPeriods(html) {
-    if (typeof html !== "string" || !html.trim() || html.length > 1000000) return [];
+  function readSyllabus(html) {
+    const result = { name: "", code: "", credits: null, category: "", instructor: "", overview: "", meetings: [] };
+    if (typeof html !== "string" || !html.trim() || html.length > 1000000) return result;
     try {
-      // The syllabus is never added to the page or sent to GradHelper; read only the labelled cell.
+      // Keep the raw syllabus in the extension and return only the requested fields.
       const template = document.createElement("template");
       template.innerHTML = html;
-      const values = [];
+      const fields = new Map();
+      const labels = new Set(["교과목명", "교과목코드", "학점(시수)", "이수구분", "담당교수명", "수업시간"]);
       for (const row of template.content.querySelectorAll("tr")) {
         const cells = Array.from(row.children).filter(cell => cell.tagName === "TH" || cell.tagName === "TD");
         for (let i = 0; i < cells.length - 1; i++) {
-          if ((cells[i].textContent ?? "").replace(/\s+/g, "") === "수업시간") values.push((cells[i + 1].textContent ?? "").trim());
+          const label = (cells[i].textContent ?? "").replace(/\s+/g, "");
+          if (labels.has(label)) {
+            const values = fields.get(label) ?? new Set();
+            const value = (cells[i + 1].textContent ?? "").replace(/\s+/g, " ").trim();
+            if (value) values.add(value);
+            fields.set(label, values);
+          }
         }
       }
-      if (values.length !== 1 || !values[0] || values[0].length > 300) return [];
-      const value = values[0];
+      function field(label, max) {
+        const values = fields.get(label);
+        if (!values || values.size !== 1) return "";
+        const value = [...values][0];
+        return value.length <= max ? value : "";
+      }
+      result.name = field("교과목명", 200);
+      result.code = field("교과목코드", 100);
+      result.category = field("이수구분", 100);
+      result.instructor = field("담당교수명", 100);
+      const credit = field("학점(시수)", 80).match(/^(\d{1,2}(?:\.\d+)?)\s*(?:\(\s*\d+\s*\/\s*\d+\s*\))?$/);
+      if (credit) {
+        const value = Number(credit[1]);
+        if (Number.isFinite(value) && value >= 0 && value <= 30 && Number.isInteger(value * 2)) result.credits = value;
+      }
+      const heading = Array.from(template.content.querySelectorAll("h1,h2,h3,h4,h5,h6,p,div,td,th,strong,b,span"))
+        .find(node => {
+          const text = (node.textContent ?? "").replace(/\s+/g, " ").trim();
+          return /^1\s*[.．)]\s*수업\s*개요\s*및\s*목표$/.test(text) &&
+            !Array.from(node.children).some(child => (child.textContent ?? "").replace(/\s+/g, " ").trim() === text);
+        });
+      if (heading) {
+        let cursor = heading;
+        while (cursor && cursor !== template.content && !cursor.nextElementSibling) cursor = cursor.parentElement;
+        const next = cursor?.nextElementSibling;
+        const text = (next?.textContent ?? "").replace(/\s+/g, " ").trim();
+        if (text && !/^\d+\s*[.．)]/.test(text) && !/(?:^|\s)2\s*[.．)]\s*교수\s*학습/.test(text)) result.overview = text.slice(0, 3000);
+      }
+      const value = field("수업시간", 300);
+      if (!value) return result;
       const pattern = /([월화수목금토일])(?:요일)?\s*[（(]\s*(\d+(?:\s*[,，]\s*\d+)*)\s*[）)]/g;
       const matches = [...value.matchAll(pattern)];
-      if (!matches.length || value.replace(pattern, "").replace(/[\s,，;/·]+/g, "")) return [];
+      if (!matches.length || value.replace(pattern, "").replace(/[\s,，;/·]+/g, "")) return result;
       const byDay = new Map();
       for (const match of matches) {
         const periods = match[2].split(/[,，]/).map(part => Number(part.trim()));
-        if (periods.some(period => !Number.isInteger(period) || period < 1 || period > 15)) return [];
+        if (periods.some(period => !Number.isInteger(period) || period < 1 || period > 15)) return result;
         const current = byDay.get(match[1]) ?? new Set();
         for (const period of periods) current.add(period);
         byDay.set(match[1], current);
       }
-      return [...byDay].map(([day, periods]) => ({ day, start: "", end: "", location: "", periods: [...periods].sort((a, b) => a - b) }));
-    } catch { return []; }
+      result.meetings = [...byDay].map(([day, periods]) => ({ day, start: "", end: "", location: "", periods: [...periods].sort((a, b) => a - b) }));
+      return result;
+    } catch { return result; }
   }
   async function getCourses() {
     let next = new URL("/api/v1/courses?enrollment_state=active&enrollment_type=student&include%5B%5D=term&include%5B%5D=syllabus_body&per_page=100", location.origin);
@@ -49,10 +86,12 @@
         const id = String(course?.id ?? "");
         if (!/^\d{1,20}$/.test(id) || typeof course.name !== "string" || !course.name.trim()) continue;
         const termId = String(course.term?.id ?? course.enrollment_term_id ?? "");
+        const syllabus = readSyllabus(course.syllabus_body);
         courses.push({ id, name: course.name.slice(0, 200), code: typeof course.course_code === "string" ? course.course_code.slice(0, 200) : "",
           termId: /^\d{1,20}$/.test(termId) ? termId : "unknown",
           termName: typeof course.term?.name === "string" ? course.term.name.slice(0, 200) : "학기 정보 없음",
-          meetings: readClassPeriods(course.syllabus_body) });
+          meetings: syllabus.meetings, syllabus: { name: syllabus.name, code: syllabus.code, credits: syllabus.credits,
+            category: syllabus.category, instructor: syllabus.instructor, overview: syllabus.overview } });
       }
       const links = response.headers.get("link") ?? "";
       const found = links.split(",").map(part => part.match(/<([^>]+)>\s*;\s*rel="?next"?/i)).find(Boolean);

@@ -27,7 +27,7 @@ test("Canvas 페이지를 끝까지 읽고 요청된 과목 기본 정보만 전
   assert.equal(requests.length, 2);
   assert(requests.every(r => new URL(r.url).pathname === "/api/v1/courses" && r.options.credentials === "same-origin"));
   assert.equal(result.courses.length, 2);
-  assert.deepEqual(Object.keys(result.courses[0]).sort(), ["code", "id", "meetings", "name", "termId", "termName"]);
+  assert.deepEqual(Object.keys(result.courses[0]).sort(), ["code", "id", "meetings", "name", "syllabus", "termId", "termName"]);
   assert.equal(result.courses[1].termName, "학기 정보 없음");
 });
 
@@ -43,7 +43,31 @@ test("강의계획서의 수업시간만 교시로 읽고 상담시간과 원문
   assert.ok(requested.searchParams.getAll("include[]").includes("syllabus_body"));
   assert.deepEqual(JSON.parse(JSON.stringify(result.courses[0].meetings)), [{ day: "화", start: "", end: "", location: "", periods: [1, 2] }]);
   assert.equal("syllabus_body" in result.courses[0], false);
-  assert.doesNotMatch(JSON.stringify(result), /상담시간|1:10시|기초교양/);
+  assert.equal(result.courses[0].syllabus.category, "기초교양");
+  assert.doesNotMatch(JSON.stringify(result), /상담시간|1:10시/);
+});
+
+test("수업계획서에서 지정한 기본 정보와 수업 개요만 추출한다", async () => {
+  const html = `<table>
+    <tr><td>교과목명</td><td>보안알고리즘</td><td>교과목코드</td><td>62139-01</td><td>학점(시수)</td><td>3 ( 2 / 2 )</td></tr>
+    <tr><td>담당교수명</td><td>홍교수</td><td>소속 학과</td><td>정보보호</td><td>연구실</td><td>비공개전화번호</td></tr>
+    <tr><td>상담시간</td><td>수 5,6</td><td>수업시간</td><td>화(6,7)수(7,8)</td><td>이수구분</td><td>전공필수</td></tr>
+    </table><h2>1. 수업 개요 및 목표</h2><table><tr><td>알고리즘 문제 해결 능력을 기릅니다.</td></tr></table><h2>2. 교수학습 유형 및 방법</h2><p>다른 내용</p>`;
+  const read = loadCanvas(async () => new Response(JSON.stringify([{ id: 1, name: "Canvas 과목", term: { id: 10 }, syllabus_body: html }]), { headers: { "Content-Type": "application/json" } }));
+  const result = await read();
+  assert.deepEqual(JSON.parse(JSON.stringify(result.courses[0].syllabus)), { name: "보안알고리즘", code: "62139-01", credits: 3, category: "전공필수", instructor: "홍교수", overview: "알고리즘 문제 해결 능력을 기릅니다." });
+  assert.deepEqual(JSON.parse(JSON.stringify(result.courses[0].meetings)), [
+    { day: "화", start: "", end: "", location: "", periods: [6, 7] },
+    { day: "수", start: "", end: "", location: "", periods: [7, 8] },
+  ]);
+  assert.doesNotMatch(JSON.stringify(result), /비공개전화번호|상담시간|다른 내용/);
+});
+
+test("모호한 학점 또는 중복된 상충 항목은 추측하지 않는다", async () => {
+  const html = `<table><tr><td>학점(시수)</td><td>3 또는 4</td><td>이수구분</td><td>전공필수</td></tr><tr><td>이수구분</td><td>전공선택</td></tr></table>`;
+  const result = await loadCanvas(async () => new Response(JSON.stringify([{ id: 1, name: "과목", syllabus_body: html }]), { headers: { "Content-Type": "application/json" } }))();
+  assert.equal(result.courses[0].syllabus.credits, null);
+  assert.equal(result.courses[0].syllabus.category, "");
 });
 
 test("수업시간이 없거나 일부만 해석되는 경우에는 교시를 추측하지 않는다", async () => {

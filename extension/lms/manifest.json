@@ -1,8 +1,8 @@
 {
   "manifest_version": 3,
   "name": "GradHelper 중부대 LMS 과목 가져오기",
-  "version": "0.1.2",
-  "description": "로그인된 중부대 Canvas에서 과목과 수업 교시를 로컬 GradHelper로 가져옵니다.",
+  "version": "0.1.3",
+  "description": "로그인된 중부대 Canvas에서 과목 기본 정보와 수업계획서 정보를 로컬 GradHelper로 가져옵니다.",
   "host_permissions": ["https://ccanvas.joongbu.ac.kr/*"],
   "background": { "service_worker": "background.js" },
   "content_scripts": [

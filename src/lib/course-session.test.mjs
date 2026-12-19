@@ -5,6 +5,7 @@ import { JSDOM } from "jsdom";
 const dom = new JSDOM("<!doctype html><html><body></body></html>", { url: "http://localhost/courses" });
 for (const name of ["window", "document", "HTMLElement", "HTMLInputElement", "Event", "MouseEvent", "StorageEvent"]) globalThis[name] = name === "window" ? dom.window : name === "document" ? dom.window.document : dom.window[name];
 globalThis.localStorage = dom.window.localStorage;
+globalThis.FormData = dom.window.FormData;
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
 const { createElement, act, useState } = await import("react");
 const { createRoot } = await import("react-dom/client");
@@ -106,7 +107,8 @@ test("LMS 교시를 미리 보고 추가하면 시각을 추측하지 않고 주
     if (message.type !== "GET_CANVAS_COURSES") return;
     window.dispatchEvent(new dom.window.MessageEvent("message", { origin: window.location.origin, source: window,
       data: { source: "gradhelper-extension", type: "CANVAS_COURSES_RESULT", requestId: message.requestId,
-        result: { ok: true, courses: [{ id: "123", name: "English", code: "11749-44", termId: "1", termName: "1학기", meetings: [{ day: "화", start: "", end: "", location: "", periods: [1, 2] }] }] } } }));
+        result: { ok: true, courses: [{ id: "123", name: "English", code: "11749-44", termId: "1", termName: "1학기", meetings: [{ day: "화", start: "", end: "", location: "", periods: [1, 2] }],
+          syllabus: { name: "English", code: "11749-44", credits: 2, category: "기초교양", instructor: "홍교수", overview: "수업 목표" } }] } } }));
   };
   const container = document.createElement("div"); document.body.append(container);
   const root = createRoot(container);
@@ -115,6 +117,9 @@ test("LMS 교시를 미리 보고 추가하면 시각을 추측하지 않고 주
     const click = async text => act(async () => [...container.querySelectorAll("button")].find(button => button.textContent === text).click());
     await click("LMS 과목 불러오기");
     assert.match(container.textContent, /화요일 1, 2교시/);
+    assert.match(container.textContent, /2학점 · 기초교양/);
+    assert.match(container.textContent, /담당교수: 홍교수/);
+    assert.match(container.textContent, /수업 목표/);
     const year = container.querySelector('input[placeholder="예: 2026"]');
     const setter = Object.getOwnPropertyDescriptor(dom.window.HTMLInputElement.prototype, "value").set;
     await act(async () => { setter.call(year, "2026"); year.dispatchEvent(new Event("input", { bubbles: true })); year.dispatchEvent(new Event("change", { bubbles: true })); });
@@ -124,10 +129,20 @@ test("LMS 교시를 미리 보고 추가하면 시각을 추측하지 않고 주
     const saved = JSON.parse(localStorage.getItem("gradhelper.courses.v2.A"));
     assert.deepEqual(saved[0].meetings[0].periods, [1, 2]);
     assert.equal(saved[0].meetings[0].start, "");
+    assert.equal(saved[0].credits, 2);
+    assert.equal(saved[0].category, "general_basic");
     assert.match(container.textContent, /화요일.*English1, 2교시 · 시각 확인 필요/);
     assert.match(container.textContent, /확정 학점0학점/);
     await click("수정");
     assert.match(container.textContent, /LMS 교시: 1, 2교시/);
     assert.ok([...container.querySelectorAll('input[type="time"]')].every(input => !input.required));
+    const status = container.querySelector('select[name="status"]');
+    await act(async () => { status.value = "in_progress"; status.dispatchEvent(new Event("change", { bubbles: true })); });
+    await act(async () => container.querySelector('input[name="recognitionUncertain"]').click());
+    await click("저장");
+    const confirmed = JSON.parse(localStorage.getItem("gradhelper.courses.v2.A"))[0];
+    assert.equal(confirmed.syllabusDetails.instructor, "홍교수");
+    assert.equal(confirmed.syllabusDetails.overview, "수업 목표");
+    assert.match(container.textContent, /계획 포함 학점2학점/);
   } finally { await act(async () => root.unmount()); container.remove(); window.postMessage = oldPostMessage; }
 });

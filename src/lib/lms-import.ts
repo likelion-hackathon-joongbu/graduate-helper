@@ -1,6 +1,29 @@
-import { days, type Course, type Meeting, type Semester } from "./courses";
+import { categories, days, type Course, type CreditCategory, type Meeting, type Semester, type SyllabusDetails } from "./courses";
 
-export type CanvasCourse = { id: string; name: string; code: string; termId: string; termName: string; meetings: Meeting[] };
+type CanvasSyllabus = { name: string; code: string; credits: number | null; category: string; instructor: string; overview: string };
+export type CanvasCourse = { id: string; name: string; code: string; termId: string; termName: string; meetings: Meeting[]; syllabus?: CanvasSyllabus };
+
+function readSyllabus(raw: unknown): CanvasSyllabus | undefined {
+  if (raw === undefined) return undefined;
+  if (!raw || typeof raw !== "object") throw new Error("강의계획서 응답 형식을 확인할 수 없습니다.");
+  const item = raw as Record<string, unknown>;
+  const validText = (value: unknown, max: number) => typeof value === "string" && value.length <= max;
+  if (!validText(item.name, 200) || !validText(item.code, 100) || !validText(item.category, 100) ||
+      !validText(item.instructor, 100) || !validText(item.overview, 3000) ||
+      !(item.credits === null || (typeof item.credits === "number" && Number.isFinite(item.credits) && item.credits >= 0 && item.credits <= 30 && Number.isInteger(item.credits * 2)))) {
+    throw new Error("강의계획서 응답 형식을 확인할 수 없습니다.");
+  }
+  return { name: (item.name as string).trim(), code: (item.code as string).trim(), credits: item.credits as number | null,
+    category: (item.category as string).trim(), instructor: (item.instructor as string).trim(), overview: (item.overview as string).trim() };
+}
+
+function creditCategory(label: string): CreditCategory | null {
+  return (Object.entries(categories).find(([, name]) => name.replace(/\s+/g, "") === label.replace(/\s+/g, ""))?.[0] as CreditCategory | undefined) ?? null;
+}
+
+function syllabusDetails(info: CanvasSyllabus | undefined): SyllabusDetails | undefined {
+  return info && (info.name || info.code || info.instructor || info.overview || info.category) ? { instructor: info.instructor, overview: info.overview, categoryLabel: info.category, courseName: info.name, courseCode: info.code } : undefined;
+}
 
 function readMeetings(raw: unknown): Meeting[] {
   if (raw === undefined) return [];
@@ -30,7 +53,7 @@ export function readCanvasCourses(raw: unknown): CanvasCourse[] {
       throw new Error("과목 응답 형식을 확인할 수 없습니다.");
     }
     unique.set(item.id, { id: item.id, name: item.name.trim().slice(0, 200), code: item.code.trim().slice(0, 200),
-      termId: item.termId, termName: item.termName.trim().slice(0, 200) || "학기 정보 없음", meetings: readMeetings(item.meetings) });
+      termId: item.termId, termName: item.termName.trim().slice(0, 200) || "학기 정보 없음", meetings: readMeetings(item.meetings), syllabus: readSyllabus(item.syllabus) });
   }
   return [...unique.values()];
 }
@@ -41,8 +64,9 @@ export function prepareLmsCourses(existing: Course[], items: CanvasCourse[], yea
   for (const item of items) {
     if (seen.has(item.id)) continue;
     seen.add(item.id);
-    added.push({ id: createId(), canvasCourseId: item.id, courseCode: item.code, name: item.name,
-      credits: null, category: null, status: "unknown", recognitionUncertain: true, year, semester, meetings: item.meetings.map(meeting => ({ ...meeting, ...(meeting.periods ? { periods: [...meeting.periods] } : {}) })) });
+    added.push({ id: createId(), canvasCourseId: item.id, courseCode: item.syllabus?.code || item.code, name: item.syllabus?.name || item.name,
+      credits: item.syllabus?.credits ?? null, category: creditCategory(item.syllabus?.category ?? ""), status: "unknown", recognitionUncertain: true, year, semester,
+      meetings: item.meetings.map(meeting => ({ ...meeting, ...(meeting.periods ? { periods: [...meeting.periods] } : {}) })), syllabusDetails: syllabusDetails(item.syllabus) });
   }
   return added;
 }
@@ -54,9 +78,26 @@ export function mergeLmsCourses(existing: Course[], items: CanvasCourse[], year:
   let updated = 0;
   const preserved = existing.map(course => {
     const item = course.canvasCourseId ? byCanvasId.get(course.canvasCourseId) : undefined;
-    if (!item || existingCounts.get(item.id) !== 1 || !item.meetings.length || course.meetings.length || course.year !== year || course.semester !== semester) return course;
+    if (!item || existingCounts.get(item.id) !== 1 || course.year !== year || course.semester !== semester) return course;
+    const info = item.syllabus;
+    const fields: Partial<Course> = {};
+    let requiresReview = false;
+    if (!course.meetings.length && item.meetings.length) fields.meetings = item.meetings.map(meeting => ({ ...meeting, ...(meeting.periods ? { periods: [...meeting.periods] } : {}) }));
+    if (!course.courseCode && info?.code) { fields.courseCode = info.code; requiresReview = true; }
+    if (course.credits === null && info?.credits != null) { fields.credits = info.credits; requiresReview = true; }
+    const category = creditCategory(info?.category ?? "");
+    if (course.category === null && category) { fields.category = category; requiresReview = true; }
+    const detail = syllabusDetails(info);
+    if (detail) {
+      const old = course.syllabusDetails;
+      const combined = { instructor: old?.instructor || detail.instructor, overview: old?.overview || detail.overview, categoryLabel: old?.categoryLabel || detail.categoryLabel,
+        courseName: old?.courseName || detail.courseName || "", courseCode: old?.courseCode || detail.courseCode || "" };
+      if (combined.instructor !== (old?.instructor ?? "") || combined.overview !== (old?.overview ?? "") || combined.categoryLabel !== (old?.categoryLabel ?? "") ||
+          combined.courseName !== (old?.courseName ?? "") || combined.courseCode !== (old?.courseCode ?? "")) fields.syllabusDetails = combined;
+    }
+    if (!Object.keys(fields).length) return course;
     updated++;
-    return { ...course, meetings: item.meetings.map(meeting => ({ ...meeting, ...(meeting.periods ? { periods: [...meeting.periods] } : {}) })) };
+    return { ...course, ...fields, ...(requiresReview ? { recognitionUncertain: true } : {}) };
   });
   const added = prepareLmsCourses(existing, items, year, semester, createId);
   return { courses: [...preserved, ...added], added: added.length, updated };

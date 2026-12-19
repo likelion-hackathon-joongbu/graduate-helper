@@ -3,6 +3,7 @@ export type CreditCategory = "general_basic" | "general_core" | "general_electiv
 export type Semester = "1" | "summer" | "2" | "winter";
 // 교시만 확인된 수업은 실제 시각을 추정하지 않고 start/end를 비워 둔다.
 export type Meeting = { day: string; start: string; end: string; location: string; periods?: number[] };
+export type SyllabusDetails = { instructor: string; overview: string; categoryLabel: string; courseName?: string; courseCode?: string };
 
 // Fields shared with feat/graduation-hexa's CourseRecord; extra fields support the timetable.
 export type Course = {
@@ -10,6 +11,7 @@ export type Course = {
   topicGroup?: string; status: CourseStatus | "unknown"; equivalenceKey?: string; recognitionUncertain?: boolean;
   year: number; semester: Semester; meetings: Meeting[];
   canvasCourseId?: string;
+  syllabusDetails?: SyllabusDetails;
 };
 
 export const categories: Record<CreditCategory, string> = {
