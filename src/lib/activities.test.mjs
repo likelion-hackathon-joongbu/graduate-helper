@@ -4,7 +4,7 @@ import { createGraduationExample } from "../data/graduation-example.ts";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { changeRecord, summarize, searchActivities, activityDashboard } from "./activities.ts";
-import { offers, initialRecords } from "../data/activities.ts";
+import { offers, initialRecords } from "./activities.fixture.ts";
 
 test("demo separates recognized and pending", () => {
   assert.deepEqual(summarize(initialRecords), { recognizedPoints: 22, pendingPoints: 8, plannedPoints: 0, review: false });

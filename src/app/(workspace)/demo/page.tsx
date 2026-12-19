@@ -1,7 +1,7 @@
-import { DashboardView } from "@/components/dashboard/dashboard-view";
+import { redirect } from "next/navigation";
 
-export const metadata = { title: "데모 미리보기" };
+export const metadata = { title: "GradHelper" };
 
 export default function DemoPage() {
-  return <DashboardView demoEntry />;
+  redirect("/dashboard");
 }
