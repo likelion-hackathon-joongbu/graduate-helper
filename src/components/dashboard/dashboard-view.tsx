@@ -1,3 +1,6 @@
+"use client";
+
+import { useActivities } from "@/components/activities/provider";
 import Link from "next/link";
 import { dashboardExample } from "@/data/dashboard-example";
 import { Badge } from "@/components/ui/badge";
@@ -18,7 +21,8 @@ function MetricCard({ title, value, unit, detail, icon, tone = "green" }: { titl
 }
 
 export function DashboardView({ demoEntry = false }: { demoEntry?: boolean }) {
-  const data = dashboardExample;
+  const { dashboard } = useActivities();
+  const data = { ...dashboardExample, ...dashboard };
   const plannedCredits = data.credits.withPlan - data.credits.earned;
 
   return (
@@ -67,6 +71,7 @@ export function DashboardView({ demoEntry = false }: { demoEntry?: boolean }) {
         <section>
           <SectionHeading title="추천 활동 유형" description="관심 분야에 맞춰 볼 수 있는 예시입니다." action={<Link href="/activities" className="text-xs font-bold text-[#176b45]">활동 화면 <span aria-hidden="true">→</span></Link>} />
           <div className="grid gap-3">
+            {!data.recommendations.length && <p className="text-sm">모든 예시 활동을 저장하거나 기록했어요.</p>}
             {data.recommendations.map((activity) => (
               <Card key={activity.id} className="p-4">
                 <div className="flex items-start justify-between gap-3"><div><Badge>{activity.category}</Badge><h3 className="mt-3 text-sm font-bold text-[#2c3b31]">{activity.title}</h3><p className="mt-1.5 text-xs leading-5 text-[#849087]">{activity.reason}</p></div><Icon name="arrow" size={17} /></div>
