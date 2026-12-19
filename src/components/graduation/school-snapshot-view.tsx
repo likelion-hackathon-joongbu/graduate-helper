@@ -49,7 +49,7 @@ function PersonalRequirementFields({ snapshot, saveAction }: { snapshot: SchoolS
     try {
       const updated = normalizeSchoolSnapshot({ ...snapshot, personalRequirements: { ...personal, ...patch } });
       const result = await saveAction(updated);
-      setError(result.status === "error" ? result.message : "");
+      setError(result.status === "success" ? "" : result.message);
     } catch {
       setError("저장하지 못했습니다. 다시 선택해주세요.");
     } finally {

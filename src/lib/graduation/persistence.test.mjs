@@ -20,15 +20,20 @@ function createRepository() {
       calls.push({ operation: "find", userId });
       return { row: rows.get(userId) ?? null, error: null };
     },
-    async upsertForUser(userId, snapshot, expectedRevision) {
-      calls.push({ operation: "upsert", userId, snapshot, expectedRevision });
+    async saveForUser(userId, snapshot, expectedRevision) {
+      calls.push({ operation: "save", userId, snapshot, expectedRevision });
+      const current = rows.get(userId) ?? null;
+      if (current && current.revision !== expectedRevision) return { error: null, conflict: true };
+      if (!current && expectedRevision !== null) return { error: null, conflict: true };
       const { personalRequirements, ...schoolSnapshot } = snapshot;
+      const updatedAt = new Date((current ? Date.parse(current.updatedAt) : 0) + 1000).toISOString();
       rows.set(userId, {
         snapshot: schoolSnapshot,
         personalRequirements: personalRequirements ?? { certification: null, thesis: "unknown" },
         revision: (expectedRevision ?? 0) + 1,
+        updatedAt,
       });
-      return { error: null };
+      return { error: null, conflict: false };
     },
   };
 }
@@ -60,6 +65,7 @@ test("인증 주체 ID만 저장 키와 user_id로 사용하고 서로 다른 �
   const savedA = await saveSchoolSnapshotForUser("user-a", snapshot, repository);
   assert.equal(savedA.ok, true);
   assert.ok(repository.rows.has("user-a"));
+  assert.equal(repository.rows.get("user-a").revision, 1);
   assert.equal(repository.rows.has("user-b"), false);
   assert.equal("raw" in repository.rows.get("user-a").snapshot, false);
 
@@ -76,6 +82,7 @@ test("새 학교 표는 기존 판정을 교체하고 저장된 자격증·논�
   const repository = createRepository();
   const first = makeSnapshot({ personalRequirements: { certification: "CCNA", thesis: "met" } });
   assert.equal((await saveSchoolSnapshotForUser("user-a", first, repository)).ok, true);
+  const previousUpdatedAt = repository.rows.get("user-a").updatedAt;
   const next = makeSnapshot({ observedOn: "2026-12-18", items: makeSnapshot().items.map(item => item.id === "total" ? { ...item, acquired: 61 } : item) });
   const saved = await saveSchoolSnapshotForUser("user-a", next, repository);
   assert.equal(saved.ok, true);
@@ -86,11 +93,47 @@ test("새 학교 표는 기존 판정을 교체하고 저장된 자격증·논�
   assert.equal("personalRequirements" in row.snapshot, false);
   assert.deepEqual(row.personalRequirements, { certification: "CCNA", thesis: "met" });
   assert.equal(row.revision, 2);
+  assert.ok(repository.calls.some(call => call.operation === "save" && call.expectedRevision === 1));
+  assert.notEqual(row.updatedAt, previousUpdatedAt);
+});
+
+test("두 탭이 같은 revision을 읽으면 한 저장만 성공하고 늦은 저장은 충돌로 거부", async () => {
+  const repository = createRepository();
+  const baseline = makeSnapshot();
+  assert.equal((await saveSchoolSnapshotForUser("user-a", baseline, repository)).ok, true);
+
+  const originalFind = repository.findByUserId.bind(repository);
+  let waitingReads = 0;
+  let releaseReads;
+  const bothReads = new Promise(resolve => { releaseReads = resolve; });
+  repository.findByUserId = async userId => {
+    const result = await originalFind(userId);
+    waitingReads++;
+    if (waitingReads === 2) releaseReads();
+    await bothReads;
+    return result;
+  };
+
+  const first = makeSnapshot({ items: baseline.items.map(item => item.id === "total" ? { ...item, acquired: 61 } : item) });
+  const second = makeSnapshot({ items: baseline.items.map(item => item.id === "total" ? { ...item, acquired: 62 } : item) });
+  const results = await Promise.all([
+    saveSchoolSnapshotForUser("user-a", first, repository),
+    saveSchoolSnapshotForUser("user-a", second, repository),
+  ]);
+
+  assert.equal(results.filter(result => result.ok).length, 1);
+  const conflict = results.find(result => !result.ok);
+  assert.equal(conflict.reason, "conflict");
+  assert.match(conflict.message, /다른 탭에서/);
+  const persisted = repository.rows.get("user-a");
+  assert.equal(persisted.revision, 2);
+  assert.ok([61, 62].includes(persisted.snapshot.items.find(item => item.id === "total").acquired));
+  assert.equal(persisted.updatedAt, "1970-01-01T00:00:02.000Z");
 });
 
 test("읽기 실패와 깨진 기존 row를 예시 데이터로 바꾸지 않고 오류로 반환", async () => {
   const repository = createRepository();
-  repository.findByUserId = async () => ({ snapshot: null, error: new Error("db offline") });
+  repository.findByUserId = async () => ({ row: null, error: new Error("db offline") });
   assert.equal((await loadSchoolSnapshotForUser("user-a", repository)).ok, false);
   assert.equal((await saveSchoolSnapshotForUser("user-a", makeSnapshot(), repository)).ok, false);
 

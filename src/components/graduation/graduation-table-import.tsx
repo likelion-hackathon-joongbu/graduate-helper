@@ -55,7 +55,7 @@ export function GraduationTableImport({ saveAction }: { saveAction: SnapshotSave
     setSaving(true);
     try {
       const result = await saveAction(snapshot);
-      if (result.status === "error") {
+      if (result.status !== "success") {
         setError(result.message);
         return;
       }

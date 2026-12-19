@@ -6,9 +6,11 @@ import type { SnapshotActionResult } from "@/lib/graduation/snapshot-action-type
 
 export async function saveSchoolSnapshotAction(value: unknown): Promise<SnapshotActionResult> {
   const result = await saveCurrentSchoolSnapshot(value);
-  if (result.status === "error") return result;
-
-  revalidatePath("/dashboard");
-  revalidatePath("/graduation");
+  if (result.status === "success") {
+    revalidatePath("/dashboard");
+    revalidatePath("/graduation");
+  } else if (result.status === "conflict") {
+    revalidatePath("/graduation");
+  }
   return result;
 }

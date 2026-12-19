@@ -46,7 +46,7 @@ Node.js 22.18 이상에서 내장 TypeScript 타입 제거 기능으로 도메�
 
 ## 저장 보안
 
-`supabase/migrations/20261219142614_graduation_snapshots.sql`이 계정별 JSONB 현황 행과 RLS 정책을 정의합니다. 졸업 현황과 개인 인증 요건은 같은 사용자 행에 저장됩니다. Server Action은 세션의 `auth.getUser()`로 사용자 ID를 얻고, 서버 검증 후 본인 행만 upsert합니다. 공개 service-role 키나 브라우저 `localStorage`를 사용하지 않습니다. 예전 localStorage 값은 자동 가져오지 않습니다. 최종 졸업사정은 학교 확인이 필요하다고 화면에 안내합니다.
+`supabase/migrations/20261219142614_graduation_snapshots.sql`이 계정별 JSONB 현황 행과 RLS 정책을 정의합니다. `snapshot`과 `personal_requirements`는 같은 사용자 행에 분리해 저장합니다. 첫 저장은 INSERT, 후속 저장은 조회한 revision과 일치할 때만 UPDATE하며 성공 시 revision과 `updated_at`을 갱신합니다. 다른 탭이 먼저 저장한 경우 충돌 안내를 표시하고 기존 행을 덮어쓰지 않습니다. Server Action은 세션의 `auth.getUser()`로 사용자 ID를 얻고, 서버 검증 후 본인 행만 저장합니다. 공개 service-role 키나 브라우저 `localStorage`를 사용하지 않습니다. 예전 localStorage 값은 자동 가져오지 않습니다. 최종 졸업사정은 학교 확인이 필요하다고 화면에 안내합니다.
 
 ## 검증 범위
 

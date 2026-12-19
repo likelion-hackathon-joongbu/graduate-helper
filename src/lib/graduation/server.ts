@@ -3,7 +3,7 @@ import { createSupabaseServerClient } from "@/lib/supabase/server";
 import { isSupabaseConfigured } from "@/lib/supabase/config";
 import type { Json } from "@/types/database";
 import type { SchoolSnapshot } from "@/types/graduation-table";
-import type { SnapshotLoadStatus } from "./snapshot-action-types";
+import type { SnapshotActionResult, SnapshotLoadStatus } from "./snapshot-action-types";
 import {
   loadSchoolSnapshotForUser,
   saveSchoolSnapshotForUser,
@@ -16,9 +16,7 @@ export type CurrentSchoolSnapshot = {
   userId: string | null;
 };
 
-export type SnapshotSaveResult =
-  | { status: "success"; message: string }
-  | { status: "error"; message: string };
+export type SnapshotSaveResult = SnapshotActionResult;
 
 function createRepository(supabase: Awaited<ReturnType<typeof createSupabaseServerClient>>): SnapshotRepository {
   return {
@@ -33,7 +31,7 @@ function createRepository(supabase: Awaited<ReturnType<typeof createSupabaseServ
         error,
       };
     },
-    async upsertForUser(userId, snapshot, expectedRevision) {
+    async saveForUser(userId, snapshot, expectedRevision) {
       const { personalRequirements, ...schoolSnapshot } = snapshot;
       const values = {
         user_id: userId,
@@ -44,16 +42,20 @@ function createRepository(supabase: Awaited<ReturnType<typeof createSupabaseServ
 
       if (expectedRevision === null) {
         const { error } = await supabase.from("graduation_snapshots").insert({ ...values, revision: 1 });
-        return { error };
+        return { error: error?.code === "23505" ? null : error, conflict: error?.code === "23505" };
       }
 
+      // Compare the revision read before validation so another tab cannot silently overwrite it.
       const { data, error } = await supabase.from("graduation_snapshots")
         .update({ ...values, revision: expectedRevision + 1 })
         .eq("user_id", userId)
         .eq("revision", expectedRevision)
         .select("user_id")
         .maybeSingle();
-      return { error: error ?? (!data ? new Error("The graduation snapshot changed during this update.") : null) };
+      return {
+        error,
+        conflict: !error && !data,
+      };
     },
   };
 }
@@ -82,7 +84,6 @@ export async function saveCurrentSchoolSnapshot(value: unknown): Promise<Snapsho
   }
 
   const result = await saveSchoolSnapshotForUser(user.id, value, createRepository(supabase));
-  return result.ok
-    ? { status: "success", message: "확인한 졸업 현황을 저장했습니다." }
-    : { status: "error", message: result.message };
+  if (result.ok) return { status: "success", message: "확인한 졸업 현황을 저장했습니다." };
+  return { status: result.reason, message: result.message };
 }
