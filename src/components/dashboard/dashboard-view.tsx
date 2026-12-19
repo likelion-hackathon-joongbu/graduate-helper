@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { useActivityDashboard } from "@/components/activities/provider";
 import { dashboardExample } from "@/data/dashboard-example";
 import { emptyDashboardData } from "@/data/dashboard-empty";
 import { Badge } from "@/components/ui/badge";
@@ -28,9 +29,15 @@ export function DashboardView({
   snapshot = null,
   snapshotStatus = "ready",
 }: { demoEntry?: boolean; snapshot?: SchoolSnapshot | null; snapshotStatus?: SnapshotLoadStatus }) {
+  const activityDashboard = useActivityDashboard();
   const visibleSnapshot = demoEntry ? null : snapshot;
   const schoolData = visibleSnapshot ? createSchoolDashboardData(emptyDashboardData, visibleSnapshot) : null;
-  const data = demoEntry ? dashboardExample : schoolData ?? emptyDashboardData;
+  const baseData = demoEntry ? dashboardExample : schoolData ?? emptyDashboardData;
+  const data = {
+    ...baseData,
+    hexa: demoEntry ? activityDashboard?.hexa ?? baseData.hexa : baseData.hexa,
+    recommendations: activityDashboard?.recommendations ?? baseData.recommendations,
+  };
   const plannedCredits = data.credits.withPlan !== null && data.credits.earned !== null ? data.credits.withPlan - data.credits.earned : null;
   const needsFirstRegistration = !demoEntry && snapshotStatus === "ready" && !visibleSnapshot;
 
@@ -84,7 +91,7 @@ export function DashboardView({
         </section>
 
         <section>
-          <SectionHeading title="추천 활동" description={demoEntry ? "관심 분야에 맞춰 볼 수 있는 예시입니다." : "활동 데이터가 연결되면 표시됩니다."} action={<Link href="/activities" className="text-xs font-bold text-[#176b45]">활동 화면 <span aria-hidden="true">→</span></Link>} />
+          <SectionHeading title="추천 활동" description={demoEntry || activityDashboard ? "관심 분야에 맞춘 시연용 활동입니다." : "활동 데이터가 연결되면 표시됩니다."} action={<Link href="/activities" className="text-xs font-bold text-[#176b45]">활동 화면 <span aria-hidden="true">→</span></Link>} />
           {data.recommendations.length > 0 ? <div className="grid gap-3">
             {data.recommendations.map((activity) => (
               <Card key={activity.id} className="p-4">
@@ -92,7 +99,7 @@ export function DashboardView({
                 <p className="mt-3 border-t border-[#eef1ef] pt-3 text-[11px] text-[#a1772d]">모집 여부·기간·인정 정보 미확인</p>
               </Card>
             ))}
-          </div> : <Card className="p-5 text-sm leading-6 text-[#78857c]">{demoEntry ? "예시 활동이 없습니다." : "연결된 활동 데이터가 없습니다."}</Card>}
+          </div> : <Card className="p-5 text-sm leading-6 text-[#78857c]">{activityDashboard ? "추천할 시연용 활동이 없습니다." : demoEntry ? "예시 활동이 없습니다." : "연결된 활동 데이터가 없습니다."}</Card>}
         </section>
       </div>
 

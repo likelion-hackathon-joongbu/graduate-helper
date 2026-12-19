@@ -16,6 +16,7 @@ const { createRoot } = await import("react-dom/client");
 const { GraduationView } = await import("../../components/graduation/graduation-view.tsx");
 const { GraduationTableImport } = await import("../../components/graduation/graduation-table-import.tsx");
 const { DashboardView } = await import("../../components/dashboard/dashboard-view.tsx");
+const { ActivityProvider, useActivities } = await import("../../components/activities/provider.tsx");
 const { SchoolSnapshotView } = await import("../../components/graduation/school-snapshot-view.tsx");
 const { parseSchoolTable } = await import("./table-parser.ts");
 const { evaluateSchoolSnapshot, normalizeSchoolSnapshot } = await import("./school-snapshot.ts");
@@ -207,6 +208,34 @@ test("사용자 제공 학교 표와 자격증·논문 입력이 서버 저장 a
 });
 
 const schoolFixture = () => normalizeSchoolSnapshot({ ...parseSchoolTable({ text: providedSchoolMarkdown }), version: 1, observedOn: "2026-12-19" });
+
+test("활동 추천 변경은 학교 HEXA와 최초 등록 전 학점에 영향을 주지 않음", async () => {
+  const home = mount();
+  let activities;
+  function ConnectedHome({ snapshot }) {
+    activities = useActivities();
+    return createElement(DashboardView, { snapshot });
+  }
+  const render = snapshot => home.render(createElement(ActivityProvider, null, createElement(ConnectedHome, { snapshot })));
+  try {
+    await render(schoolFixture());
+    const metrics = () => [...home.container.querySelectorAll("section")].find(section => section.textContent.startsWith("학점 요약"));
+    assert.match(metrics().textContent, /HEXA 인정47점/);
+    assert.doesNotMatch(metrics().textContent, /HEXA 인정22점|HEXA 인정69점/);
+    assert.match(home.container.textContent, /정보보호 직무 멘토링/);
+    await act(async () => {
+      activities.setSaved(["security-career"]);
+      activities.setRecords([{ id: "test", activityId: "test", title: "test", status: "recognized", recognizedPoints: 100 }]);
+    });
+    assert.doesNotMatch(home.container.textContent, /정보보호 직무 멘토링/);
+    assert.match(metrics().textContent, /HEXA 인정47점/);
+    await render(null);
+    assert.match(home.container.textContent, /졸업 현황을 먼저 등록해주세요/);
+    assert.doesNotMatch(metrics().textContent, /100점|22점|8점/);
+  } finally {
+    await home.unmount();
+  }
+});
 
 test("최초 가져오기 저장 후 접힘·다시 가져오기·취소가 기존 현황과 카드 순서를 유지", async () => {
   const view = mount(); const snapshot = schoolFixture(); const calls = [];
