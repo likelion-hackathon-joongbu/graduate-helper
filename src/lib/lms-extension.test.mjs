@@ -55,3 +55,32 @@ test("확장 프로그램은 로컬 과목 화면에서 온 요청만 Canvas로 
   assert.equal((await send("http://localhost:3000/courses")).ok, true);
   assert.equal(queries, 1);
 });
+
+test("Canvas 탭 검색이 비어도 임시 탭으로 읽고 자신이 연 탭만 닫는다", async () => {
+  let listener;
+  const removed = [];
+  let attempts = 0;
+  const chrome = { runtime: { id: "extension-id", onMessage: { addListener: callback => { listener = callback; } } },
+    tabs: {
+      query: async () => [],
+      create: async input => { assert.equal(input.url, "https://ccanvas.joongbu.ac.kr/"); assert.equal(input.active, false); return { id: 7 }; },
+      sendMessage: async () => { if (++attempts < 2) throw new Error("not ready"); return { ok: true, courses: [{ id: "1" }] }; },
+      remove: async id => { removed.push(id); },
+    } };
+  vm.runInNewContext(backgroundSource, { chrome, URL, setTimeout: callback => callback() });
+  const result = await new Promise(resolve => listener({ type: "GET_CANVAS_COURSES", requestId: "12345678-1234-1234-1234-123456789012" },
+    { id: "extension-id", tab: { id: 1 }, url: "http://localhost:3000/courses" }, resolve));
+  assert.equal(result.ok, true);
+  assert.equal(attempts, 2);
+  assert.deepEqual(removed, [7]);
+});
+
+test("로딩 중인 Canvas 탭도 사용할 수 있다", async () => {
+  let listener;
+  const chrome = { runtime: { id: "extension-id", onMessage: { addListener: callback => { listener = callback; } } },
+    tabs: { query: async () => [{ id: 9, status: "loading" }], sendMessage: async id => ({ ok: id === 9, courses: [] }) } };
+  vm.runInNewContext(backgroundSource, { chrome, URL });
+  const result = await new Promise(resolve => listener({ type: "GET_CANVAS_COURSES", requestId: "12345678-1234-1234-1234-123456789012" },
+    { id: "extension-id", tab: { id: 1 }, url: "http://localhost:3000/courses" }, resolve));
+  assert.equal(result.ok, true);
+});
