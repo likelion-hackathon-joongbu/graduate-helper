@@ -6,18 +6,19 @@ import { Card } from "@/components/ui/card";
 import { SelectInput, TextInput } from "@/components/ui/field";
 import { parseSchoolTable } from "@/lib/graduation/table-parser";
 import { normalizeSchoolSnapshot } from "@/lib/graduation/school-snapshot";
-import { saveSchoolSnapshot } from "@/lib/graduation/use-school-snapshot";
-import type { SchoolItem, SchoolTableDraft } from "@/types/graduation-table";
+import type { SnapshotSaveAction } from "@/lib/graduation/snapshot-action-types";
+import type { SchoolItem, SchoolSnapshot, SchoolTableDraft } from "@/types/graduation-table";
 
 const formats = { html: "HTML 표", markdown: "마크다운 표", tsv: "탭 구분 표", unsupported: "지원 형식 확인 필요" };
 
-export function GraduationTableImport() {
+export function GraduationTableImport({ saveAction }: { saveAction: SnapshotSaveAction }) {
   const [text, setText] = useState("");
   const [clipboardHtml, setClipboardHtml] = useState("");
   const [draft, setDraft] = useState<SchoolTableDraft | null>(null);
   const [observedOn, setObservedOn] = useState("");
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
+  const [saving, setSaving] = useState(false);
 
   function paste(event: ClipboardEvent<HTMLTextAreaElement>) {
     event.preventDefault();
@@ -42,14 +43,29 @@ export function GraduationTableImport() {
     }) }));
     setError("");
   }
-  function apply() {
+  async function apply() {
     if (!draft) return;
+    let snapshot: SchoolSnapshot;
     try {
-      const snapshot = normalizeSchoolSnapshot({ ...draft, version: 1, observedOn });
-      saveSchoolSnapshot(snapshot);
+      snapshot = normalizeSchoolSnapshot({ ...draft, version: 1, observedOn });
+    } catch (error) {
+      setError(error instanceof Error ? error.message : "현황 입력값을 확인해주세요.");
+      return;
+    }
+    setSaving(true);
+    try {
+      const result = await saveAction(snapshot);
+      if (result.status === "error") {
+        setError(result.message);
+        return;
+      }
       setDraft(null); setText(""); setClipboardHtml(""); setError("");
-      setMessage("확인한 현황으로 교체했습니다. 졸업 체크와 홈에 같은 결과가 반영됩니다.");
-    } catch (error) { setError(error instanceof Error ? error.message : "현황을 저장하지 못했습니다. 브라우저 저장 공간을 확인해주세요."); }
+      setMessage("확인한 현황을 내 계정에 저장했습니다. 졸업 체크와 홈에 같은 결과가 반영됩니다.");
+    } catch {
+      setError("현황을 저장하지 못했습니다. 연결 상태를 확인한 뒤 다시 시도해주세요.");
+    } finally {
+      setSaving(false);
+    }
   }
 
   return <Card className="p-5 sm:p-6">
@@ -78,7 +94,7 @@ export function GraduationTableImport() {
           <label className="grid gap-1 text-xs text-[#718078]">표의 이수 상태<SelectInput aria-label={`${item.id} 이수 상태`} value={item.state} disabled={item.acquired !== null && item.required !== null} onChange={event => updateItem(item.id, { state: event.target.value as SchoolItem["state"] })}><option value="unknown">확인 필요</option><option value="met">이수·충족</option><option value="short">미이수·부족</option></SelectInput></label>
         </div>
       </div>)}</div>
-      <div className="mt-5 flex flex-wrap gap-3"><Button type="button" onClick={apply}>확인 후 내 현황에 반영</Button><Button type="button" variant="secondary" onClick={() => { setDraft(null); setText(""); setClipboardHtml(""); setError(""); }}>취소</Button></div>
+      <div className="mt-5 flex flex-wrap gap-3"><Button type="button" onClick={apply} disabled={saving}>{saving ? "저장 중…" : "확인 후 내 현황에 반영"}</Button><Button type="button" variant="secondary" onClick={() => { setDraft(null); setText(""); setClipboardHtml(""); setError(""); }} disabled={saving}>취소</Button></div>
     </section>}
     {message && <p role="status" className="mt-4 text-sm text-[#176b45]">{message}</p>}
     {error && <p role="alert" className="mt-4 text-sm text-amber-900">{error}</p>}

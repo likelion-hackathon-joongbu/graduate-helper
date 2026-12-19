@@ -9,9 +9,9 @@
 3. 붙여넣기 영역에 붙여넣고 **추출 결과 미리보기**를 누릅니다.
 4. 학교 현황 조회일을 입력하고 취득값·기준값·개별 이수 상태·다전공 신청 여부를 확인하거나 수정합니다.
 5. **확인 후 내 현황에 반영**을 누르면 기존 학교 현황 전체가 교체됩니다. 확인 전 미리보기·수정·취소는 저장 현황에 영향을 주지 않습니다.
-6. `/dashboard`와 `/graduation`에서 같은 조회일의 판정 결과를 확인합니다.
+6. 로그인한 계정의 현황이 `/graduation`과 `/dashboard`에 같은 결과로 반영됐는지 확인합니다.
 
-표에 없는 정보는 확인 필요로 남습니다. 새로운 표도 기존 현황에 더하지 않고 확인 후 교체합니다. 브라우저를 새로고침해도 정규화한 현황은 유지됩니다. 저장 범위는 기존 앱의 개인 데이터 구현에 맞춘 현재 브라우저의 localStorage이며 계정별 서버 저장은 연결되지 않았습니다.
+표에 없는 정보는 확인 필요로 남습니다. 새로운 표도 기존 현황에 더하지 않고 확인 후 교체합니다. 정규화된 현황은 로그인 계정별 Supabase 행에 저장됩니다. 새 계정에는 최초 등록 안내가 표시됩니다.
 
 ## 입력 형식과 추출 규칙
 
@@ -31,9 +31,9 @@
 
 ## 개인정보와 저장
 
-원문은 붙여넣기/미리보기 컴포넌트 메모리에만 있고 확인 반영 또는 취소 시 지웁니다. 서버 호출·로그 출력이 없고 클립보드의 이름·학번 행, HTML 속성, 원문, 이름·학번 필드를 저장하지 않습니다. 저장 함수는 명시된 정규화 필드만 다시 구성하고 중복 ID·날짜·숫자를 검증합니다.
+원문은 붙여넣기/미리보기 컴포넌트 메모리에만 있고 확인 반영 또는 취소 시 지웁니다. 확인 후에는 정규화한 현황만 Server Action으로 보내며, 클립보드의 이름·학번 행, HTML 속성, 원문, 이름·학번 필드는 저장하지 않습니다. 서버는 기존 정규화·판정 함수를 다시 적용하고 payload 크기·항목 수·중복 ID·날짜·숫자·분류를 검증합니다.
 
-저장 키는 `gradhelper.graduation.school-table.v1`입니다. 저장 실패 시 반영 성공 메시지를 표시하지 않으며 이전 현황을 유지합니다. 같은 탭의 변경 이벤트와 다른 탭의 storage 이벤트로 홈·졸업 체크를 동기화합니다. 파서가 만든 항목 라벨 외의 임의 텍스트는 저장 모델에 포함되지 않습니다.
+`public.graduation_snapshots`는 `auth.users.id`를 키로 하는 사용자별 한 행 테이블이며 RLS가 조회·삽입·수정을 본인 행으로 제한합니다. 서버는 사용자 ID를 요청값에서 받지 않고 Supabase Auth 세션에서 얻습니다. 예전 브라우저 `localStorage` 값은 읽거나 계정에 자동 귀속하지 않습니다. 해당 데이터를 사용하려면 로그인 후 학교 표를 다시 가져와 미리보기와 확인을 거쳐야 합니다. 파서가 만든 항목 라벨 외의 임의 텍스트는 저장 모델에 포함되지 않습니다.
 
 ## 코드 연결
 
@@ -42,10 +42,13 @@
 | `src/types/graduation-table.ts` | 정규화 항목·조회 시점 현황·판정 결과 |
 | `src/lib/graduation/table-parser.ts` | HTML/마크다운/탭 파싱, 제목·열 기반 분류, 중복·충돌·누락 처리 |
 | `src/lib/graduation/school-snapshot.ts` | 정규화 저장 검증, 현황 교체, 공용 판정 |
-| `src/lib/graduation/use-school-snapshot.ts` | 브라우저 개인 현황 저장·동기화 |
+| `src/lib/graduation/persistence-core.ts` | 서버 입력 검증, 사용자별 읽기·교체, 기존 직접 입력 보존 |
+| `src/lib/graduation/server.ts` | 세션 확인 및 Supabase RLS 경유 조회·upsert |
+| `src/app/actions/graduation.ts` | 인증된 졸업 현황 저장 Server Action |
+| `supabase/migrations/20261219142614_graduation_snapshots.sql` | 사용자별 JSONB 현황 테이블과 RLS |
 | `src/components/graduation/graduation-table-import.tsx` | 붙여넣기·미리보기·수정·확인 흐름 |
 | `src/components/graduation/school-snapshot-view.tsx` | 가져온 학교 현황·부족 요건 표시 |
-| `src/components/graduation/graduation-view.tsx` | 기존 졸업 체크에 가져오기 연결, 현황이 없으면 기존 화면 |
+| `src/components/graduation/graduation-view.tsx` | 사용자 현황 표시 및 최초 등록 안내 |
 | `src/lib/graduation/dashboard.ts` | 기존 판정 어댑터 보존 및 학교 현황 어댑터 추가 |
 | `src/components/dashboard/dashboard-view.tsx` | A 디자인을 유지하며 공용 학교 판정 결과·현황 표시 |
 
@@ -60,12 +63,8 @@ npm.cmd run lint
 npm.cmd run build
 ```
 
-기존 판정 회귀 테스트와 새 파서/저장/화면 통합 테스트 총 47개를 실행합니다. 합성 표는 `school-table.fixture.mjs`, 사용자 제공 학교 형식 재현 데이터는 `provided-school-table.fixture.mjs`, 파서 테스트는 `table-import.test.mjs`, 실제 React 컴포넌트의 붙여넣기 이벤트부터 저장·홈 반영까지는 `table-ui.test.mjs`에 있습니다.
+기존 판정 회귀 테스트와 파서·서버 검증·계정 격리·화면 테스트 53개가 `npm.cmd run test`에 포함됩니다. 합성 표는 `school-table.fixture.mjs`, 사용자 제공 학교 형식 재현 데이터는 `provided-school-table.fixture.mjs`, 파서 테스트는 `table-import.test.mjs`, 저장 검증과 계정 격리는 `persistence.test.mjs`, React 화면 상태는 `table-ui.test.mjs`에서 확인합니다.
 
-HTML 우선 선택, 세 형식의 동일한 결과, English IV 미이수, 주제군 3/4 부족, 비고·각주 제외, 중복 재반영 방지, 새 표 교체, 누락·충돌·미지원 형식, 조회일·숫자 검증, 취소, 미리보기 미저장, 원문 전송 없는 동작, 홈 동일 판정을 확인했습니다. 사용자 제공 형식에서 전공 31/73, 총학점 59/135, 기초 10/10, 핵심 6/6, 자유 12/12, 주제군 3/4, HEXA 47/30과 English IV 미이수를 재현했습니다. 제목을 제거한 표, 단일 비율 행, 머리글 없는 명확한 과목 행, 코드블록 복사도 검증했습니다. 화면 통합 테스트는 jsdom DOM 환경입니다. 실제 로컬 브라우저에서도 표 입력·추출·확인 저장, 모달 열기·닫기·ESC, 자격증·논문 선택·새로고침, 카드 정렬을 확인했습니다. 실제 학교 페이지에서 직접 복사한 클립보드 HTML 자체는 미검증입니다.
+HTML 우선 선택, 세 형식의 동일한 결과, English IV 미이수, 주제군 3/4 부족, 비고·각주 제외, 새 표 교체, 누락·충돌·미지원 형식, 서버 날짜·숫자·분류·payload 크기 검증, 원문 필드 제거, 두 사용자 간 저장 분리, 저장 실패 처리, legacy localStorage 미사용, `/demo` 외 예시값 미표시, 홈·졸업 체크 동일 판정을 확인했습니다. 사용자 제공 형식에서 전공 31/73, 총학점 59/135, 기초 10/10, 핵심 6/6, 자유 12/12, 주제군 3/4, HEXA 47/30과 English IV 미이수를 재현했습니다. 화면 테스트는 jsdom DOM 환경입니다. 실제 Supabase 계정 로그인 후 저장·재조회 왕복 검증은 테스트 계정이 제공되지 않아 미검증입니다. 실제 학교 페이지에서 직접 복사한 클립보드 HTML 자체도 미검증입니다.
 
-추가 API 키·서버 환경변수·배포 설정은 없습니다.
-
-## 계정·DB 연동 예정
-
-팀원의 DB 스키마와 인증 구조가 정해지면 저장·조회 함수를 계정별 데이터에 연결합니다. 현황이 없는 계정에는 최초 가져오기를 표시하고, 등록 후에는 현황 카드와 오른쪽 상단의 `다시 가져오기` 버튼을 표시할 예정입니다. 다시 가져오기는 미리보기·확인을 거쳐 학교 현황을 교체하며 자격증·논문 직접 입력값은 유지합니다.
+Supabase URL과 publishable key 외의 추가 공개 설정은 없습니다. 서비스 역할·secret key는 사용하지 않습니다.

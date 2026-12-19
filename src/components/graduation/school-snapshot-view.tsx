@@ -6,9 +6,10 @@ import { Card } from "@/components/ui/card";
 import { SectionHeading } from "@/components/ui/section-heading";
 import { SelectInput } from "@/components/ui/field";
 import { certificationOptions } from "@/data/graduation-criteria";
-import { saveSchoolSnapshot, useSchoolSnapshot } from "@/lib/graduation/use-school-snapshot";
+import type { SnapshotSaveAction } from "@/lib/graduation/snapshot-action-types";
+import { normalizeSchoolSnapshot } from "@/lib/graduation/school-snapshot";
 import type { PersonalRequirements } from "@/types/graduation-table";
-import type { SchoolEvaluation, SchoolResult } from "@/types/graduation-table";
+import type { SchoolEvaluation, SchoolResult, SchoolSnapshot } from "@/types/graduation-table";
 
 export const schoolStatusLabels = { met: "충족", short: "부족", needs_review: "확인 필요", planned: "수강 예정", pending: "인정 대기" };
 
@@ -39,28 +40,34 @@ function itemValue(item: SchoolResult) {
   return `${item.acquired ?? "미표시"} / ${item.required}${item.unit}`;
 }
 
-function PersonalRequirementFields() {
-  const snapshot = useSchoolSnapshot();
+function PersonalRequirementFields({ snapshot, saveAction }: { snapshot: SchoolSnapshot; saveAction: SnapshotSaveAction }) {
   const [error, setError] = useState("");
-  if (!snapshot) return null;
+  const [saving, setSaving] = useState(false);
   const personal = snapshot.personalRequirements ?? { certification: null, thesis: "unknown" };
-  function update(patch: Partial<PersonalRequirements>) {
-    if (!snapshot) return;
+  async function update(patch: Partial<PersonalRequirements>) {
+    setSaving(true);
     try {
-      saveSchoolSnapshot({ ...snapshot, personalRequirements: { ...personal, ...patch } });
-      setError("");
+      const updated = normalizeSchoolSnapshot({ ...snapshot, personalRequirements: { ...personal, ...patch } });
+      const result = await saveAction(updated);
+      setError(result.status === "error" ? result.message : "");
     } catch {
       setError("저장하지 못했습니다. 다시 선택해주세요.");
+    } finally {
+      setSaving(false);
     }
   }
   return <div className="mt-5 grid gap-4 sm:grid-cols-2">
-    <label className="grid gap-2 text-sm font-semibold">취득 자격증<SelectInput value={personal.certification ?? ""} onChange={event => update({ certification: event.target.value || null })}><option value="">선택해주세요</option><option value="none">미취득</option>{certificationOptions.map(name => <option key={name} value={name}>{name}</option>)}</SelectInput></label>
-    <label className="grid gap-2 text-sm font-semibold">졸업논문·대체<SelectInput value={personal.thesis} onChange={event => update({ thesis: event.target.value as PersonalRequirements["thesis"] })}><option value="unknown">선택해주세요</option><option value="met">충족</option><option value="short">미충족</option></SelectInput></label>
+    <label className="grid gap-2 text-sm font-semibold">취득 자격증<SelectInput disabled={saving} value={personal.certification ?? ""} onChange={event => void update({ certification: event.target.value || null })}><option value="">선택해주세요</option><option value="none">미취득</option>{certificationOptions.map(name => <option key={name} value={name}>{name}</option>)}</SelectInput></label>
+    <label className="grid gap-2 text-sm font-semibold">졸업논문·대체<SelectInput disabled={saving} value={personal.thesis} onChange={event => void update({ thesis: event.target.value as PersonalRequirements["thesis"] })}><option value="unknown">선택해주세요</option><option value="met">충족</option><option value="short">미충족</option></SelectInput></label>
     {error && <p role="alert" className="text-sm text-amber-900 sm:col-span-2">{error}</p>}
   </div>;
 }
 
-export function SchoolSnapshotView({ evaluation }: { evaluation: SchoolEvaluation }) {
+export function SchoolSnapshotView({
+  snapshot,
+  evaluation,
+  saveAction,
+}: { snapshot: SchoolSnapshot; evaluation: SchoolEvaluation; saveAction: SnapshotSaveAction }) {
   const { summary } = evaluation;
   const total = evaluation.results.find(item => item.id === "total");
   const general = evaluation.results.find(item => item.id === "general-total");
@@ -94,7 +101,7 @@ export function SchoolSnapshotView({ evaluation }: { evaluation: SchoolEvaluatio
         </Card>;
         if (group.id === "other") return <Card key={group.id} className="p-5 sm:col-span-2">
           <div className="flex items-start justify-between gap-3"><h3 className="font-bold text-[#304036]">{group.label}</h3><Badge tone={status === "met" ? "green" : "amber"}>{schoolStatusLabels[status]}</Badge></div>
-          <PersonalRequirementFields />
+          <PersonalRequirementFields snapshot={snapshot} saveAction={saveAction} />
         </Card>;
         return <button key={group.id} type="button" aria-label={`${group.label} 상세 보기`} aria-haspopup="dialog" onClick={() => { setSelected(group.id); dialog.current?.showModal(); }} className="flex flex-col rounded-2xl border border-[#e8ede9] bg-white p-5 text-left shadow-[0_3px_14px_rgba(25,53,35,0.035)] transition hover:border-[#8bac95] hover:shadow-md focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[#176b45]">
           <div className="flex w-full items-start justify-between gap-3"><h3 className="font-bold text-[#304036]">{group.label}</h3><Badge tone={status === "met" ? "green" : "amber"}>{schoolStatusLabels[status]}</Badge></div>

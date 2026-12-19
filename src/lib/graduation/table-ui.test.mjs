@@ -14,139 +14,194 @@ dom.window.HTMLDialogElement.prototype.close = function () { this.open = false; 
 const { createElement, act } = await import("react");
 const { createRoot } = await import("react-dom/client");
 const { GraduationView } = await import("../../components/graduation/graduation-view.tsx");
+const { GraduationTableImport } = await import("../../components/graduation/graduation-table-import.tsx");
 const { DashboardView } = await import("../../components/dashboard/dashboard-view.tsx");
+const { SchoolSnapshotView } = await import("../../components/graduation/school-snapshot-view.tsx");
+const { parseSchoolTable } = await import("./table-parser.ts");
+const { evaluateSchoolSnapshot, normalizeSchoolSnapshot } = await import("./school-snapshot.ts");
+
+const success = { status: "success", message: "저장했습니다." };
 
 async function click(container, text) {
   const button = [...container.querySelectorAll("button")].find(button => button.textContent === text);
   assert.ok(button, `Missing button ${text}`);
-  await act(async () => button.click());
+  await act(async () => { button.click(); await new Promise(resolve => setTimeout(resolve, 0)); });
 }
 async function setInput(input, value) {
   const setter = Object.getOwnPropertyDescriptor(dom.window.HTMLInputElement.prototype, "value").set;
   await act(async () => { setter.call(input, value); input.dispatchEvent(new dom.window.Event("input", { bubbles: true })); input.dispatchEvent(new dom.window.Event("change", { bubbles: true })); });
+}
+async function setSelect(select, value) {
+  await act(async () => { select.value = value; select.dispatchEvent(new dom.window.Event("change", { bubbles: true })); await new Promise(resolve => setTimeout(resolve, 0)); });
 }
 async function paste(container, html, text) {
   const event = new dom.window.Event("paste", { bubbles: true, cancelable: true });
   Object.defineProperty(event, "clipboardData", { value: { getData: type => type === "text/html" ? html : text } });
   await act(async () => container.querySelector("textarea").dispatchEvent(event));
 }
+function mount() {
+  const container = document.createElement("div"); document.body.append(container);
+  const root = createRoot(container);
+  return { container, root, render: async next => act(async () => root.render(next)), unmount: async () => { await act(async () => root.unmount()); container.remove(); } };
+}
 
 for (const [format, html, text] of [["HTML", schoolHtml, "이 텍스트 대신 HTML을 사용해야 함"], ["마크다운", "", schoolMarkdown], ["탭", "", schoolTsv]]) {
-  test(`/graduation ${format} 붙여넣기 → 미리보기 → 수정 → 확인 저장 → 홈 동일 결과`, async () => {
-    localStorage.clear();
-    const container = document.createElement("div"); document.body.append(container);
-    const root = createRoot(container);
+  test(`/graduation ${format} 표를 미리 보고 저장하면 졸업 체크와 홈이 같은 계정 현황을 표시`, async () => {
+    localStorage.setItem("gradhelper.graduation.school-table.v1", "legacy shared browser data");
+    const legacyValue = localStorage.getItem("gradhelper.graduation.school-table.v1");
+    let saved;
+    const saveAction = async value => { saved = value; return success; };
+    const importer = mount();
     const originalFetch = globalThis.fetch;
     let networkCalls = 0;
     globalThis.fetch = () => { networkCalls++; throw new Error("Clipboard must stay local"); };
-    let homeRoot;
+    let graduation;
     let home;
     try {
-      await act(async () => root.render(createElement(GraduationView)));
-      await paste(container, html, text);
-      await click(container, "추출 결과 미리보기");
-      assert.equal(localStorage.length, 0, "preview must not persist");
-      assert.match(container.textContent, /English for Global Citizens IV/);
-      assert.match(container.textContent, /기초교양.*공통과목/);
-      assert.match(container.textContent, /핵심교양/);
-      const total = container.querySelector('[aria-label="total 취득값"]');
-      await setInput(total, "60");
-      await setInput(container.querySelector("#school-observed-on"), "2026-12-19");
-      await click(container, "확인 후 내 현황에 반영");
-      const saved = JSON.parse(localStorage.getItem("gradhelper.graduation.school-table.v1"));
+      await importer.render(createElement(GraduationTableImport, { saveAction }));
+      await paste(importer.container, html, text);
+      await click(importer.container, "추출 결과 미리보기");
+      assert.equal(saved, undefined, "preview must not call the save action");
+      assert.match(importer.container.textContent, /English for Global Citizens IV/);
+      assert.match(importer.container.textContent, /기초교양.*공통과목/);
+      assert.match(importer.container.textContent, /핵심교양/);
+      await setInput(importer.container.querySelector('[aria-label="total 취득값"]'), "60");
+      await setInput(importer.container.querySelector("#school-observed-on"), "2026-12-19");
+      await click(importer.container, "확인 후 내 현황에 반영");
       assert.equal(saved.items.find(item => item.id === "total").acquired, 60);
       assert.equal(saved.items.find(item => item.id === "total").required, 135);
       assert.equal("raw" in saved, false);
       assert.ok(!saved.items.some(item => /999/.test(JSON.stringify(item))));
-      assert.match(container.textContent, /75학점/);
-      assert.match(container.textContent, /2과목/);
-      assert.match(container.textContent, /교양 최소학점/);
-      assert.doesNotMatch(container.textContent, /부족한 HEXA/);
-      assert.equal(container.querySelector('[aria-label="총 이수현황 상세 보기"]'), null);
-      assert.match(container.textContent, /주제군 3 \/ 4개 이수/);
-      home = document.createElement("div"); document.body.append(home);
-      homeRoot = createRoot(home);
-      await act(async () => homeRoot.render(createElement(DashboardView)));
-      const summary = home.querySelector('[aria-label="학교 현황 졸업요건 요약"]');
+      assert.equal(localStorage.getItem("gradhelper.graduation.school-table.v1"), legacyValue, "legacy browser data stays untouched and unassigned");
+
+      const viewSaveAction = async () => success;
+      graduation = mount();
+      await graduation.render(createElement(GraduationView, { initialSnapshot: saved, snapshotStatus: "ready", saveAction: viewSaveAction }));
+      assert.match(graduation.container.textContent, /75학점/);
+      assert.match(graduation.container.textContent, /2과목/);
+      assert.match(graduation.container.textContent, /교양 최소학점/);
+      assert.doesNotMatch(graduation.container.textContent, /부족한 HEXA/);
+      assert.equal(graduation.container.querySelector('[aria-label="총 이수현황 상세 보기"]'), null);
+      assert.match(graduation.container.textContent, /주제군 3 \/ 4개 이수/);
+
+      home = mount();
+      await home.render(createElement(DashboardView, { snapshot: saved, snapshotStatus: "ready" }));
+      const summary = home.container.querySelector('[aria-label="학교 현황 졸업요건 요약"]');
       assert.match(summary.textContent, /75학점/);
       assert.match(summary.textContent, /2과목/);
       assert.match(summary.textContent, /0점/);
-      // Re-paste the same normalized observation without adding to the stored baseline.
-      await paste(container, html, text);
-      await click(container, "추출 결과 미리보기");
-      await setInput(container.querySelector('[aria-label="total 취득값"]'), "60");
-      await click(container, "확인 후 내 현황에 반영");
-      assert.equal(JSON.parse(localStorage.getItem("gradhelper.graduation.school-table.v1")).items.find(item => item.id === "total").acquired, 60);
-      assert.equal(networkCalls, 0);
+      assert.match(home.container.textContent, /연결된 활동 데이터가 없습니다/);
+      assert.match(home.container.textContent, /연결된 일정이 없습니다/);
+      assert.match(home.container.textContent, /연결된 할 일이 없습니다/);
+      assert.equal(networkCalls, 0, "the clipboard contents are not sent over fetch");
     } finally {
-      await act(async () => { root.unmount(); homeRoot?.unmount(); });
-      container.remove(); home?.remove(); globalThis.fetch = originalFetch;
+      await importer.unmount();
+      await graduation?.unmount();
+      await home?.unmount();
+      globalThis.fetch = originalFetch;
     }
   });
 }
 
-test("취소·조회일 누락·잘못된 숫자는 기존 현황을 교체하지 않음", async () => {
-  const previous = localStorage.getItem("gradhelper.graduation.school-table.v1");
-  const container = document.createElement("div"); document.body.append(container);
-  const root = createRoot(container);
+test("기존 localStorage 현황을 가져오지 않고 최초 등록 안내를 표시하며 예시 수치는 /demo에만 남음", async () => {
+  localStorage.setItem("gradhelper.graduation.school-table.v1", "legacy account data");
+  const saveAction = async () => success;
+  const graduation = mount();
+  const home = mount();
+  const demo = mount();
   try {
-    await act(async () => root.render(createElement(GraduationView)));
-    await paste(container, "", schoolTsv);
-    await click(container, "추출 결과 미리보기");
-    await click(container, "확인 후 내 현황에 반영");
-    assert.match(container.querySelector('[role="alert"]').textContent, /조회일/);
-    assert.equal(localStorage.getItem("gradhelper.graduation.school-table.v1"), previous);
-    await setInput(container.querySelector("#school-observed-on"), "2026-12-19");
-    await setInput(container.querySelector('[aria-label="total 취득값"]'), "-1");
-    await click(container, "확인 후 내 현황에 반영");
-    assert.match(container.querySelector('[role="alert"]').textContent, /숫자/);
-    assert.equal(localStorage.getItem("gradhelper.graduation.school-table.v1"), previous);
-    await click(container, "취소");
-    assert.equal(container.querySelector("textarea").value, "");
-    assert.equal(localStorage.getItem("gradhelper.graduation.school-table.v1"), previous);
-  } finally { await act(async () => root.unmount()); container.remove(); }
+    await graduation.render(createElement(GraduationView, { initialSnapshot: null, snapshotStatus: "ready", saveAction }));
+    await home.render(createElement(DashboardView, { snapshot: null, snapshotStatus: "ready" }));
+    await demo.render(createElement(DashboardView, { demoEntry: true }));
+    assert.match(graduation.container.textContent, /처음 현황을 등록해주세요/);
+    assert.doesNotMatch(graduation.container.textContent, /정보보호학전공|33학점|120점/);
+    assert.match(home.container.textContent, /졸업 현황을 먼저 등록해주세요/);
+    assert.match(home.container.textContent, /등록 후 표시됩니다/);
+    assert.match(home.container.textContent, /연결된 활동 데이터가 없습니다/);
+    assert.match(home.container.textContent, /연결된 일정이 없습니다/);
+    assert.doesNotMatch(home.container.textContent, /정보보호학전공|33학점|120점|방학 전공 스터디 계획/);
+    assert.match(demo.container.textContent, /예시 데이터/);
+    assert.match(demo.container.textContent, /정보보호학전공/);
+    assert.match(demo.container.textContent, /방학 전공 스터디 계획/);
+    assert.equal(localStorage.getItem("gradhelper.graduation.school-table.v1"), "legacy account data");
+  } finally {
+    await graduation.unmount(); await home.unmount(); await demo.unmount();
+  }
 });
 
-test("사용자 제공 실제 형식의 미리보기와 저장에 과목·조건 기준이 정상 반영", async () => {
-  localStorage.clear();
-  const container = document.createElement("div"); document.body.append(container);
-  const root = createRoot(container);
+test("취소·조회일 누락·잘못된 숫자 및 저장 오류는 기존 DB 저장을 바꾸지 않고 원문도 저장하지 않음", async () => {
+  const previous = "legacy browser data";
+  localStorage.setItem("gradhelper.graduation.school-table.v1", previous);
+  let saves = 0;
+  const failedSave = async () => { saves++; return { status: "error", message: "DB 저장 오류" }; };
+  const view = mount();
   try {
-    await act(async () => root.render(createElement(GraduationView)));
-    await paste(container, "", providedSchoolMarkdown);
-    await click(container, "추출 결과 미리보기");
+    await view.render(createElement(GraduationTableImport, { saveAction: failedSave }));
+    await paste(view.container, "", schoolTsv);
+    await click(view.container, "추출 결과 미리보기");
+    await click(view.container, "확인 후 내 현황에 반영");
+    assert.match(view.container.querySelector('[role="alert"]').textContent, /조회일/);
+    assert.equal(saves, 0);
+    await setInput(view.container.querySelector("#school-observed-on"), "2026-12-19");
+    await setInput(view.container.querySelector('[aria-label="total 취득값"]'), "-1");
+    await click(view.container, "확인 후 내 현황에 반영");
+    assert.match(view.container.querySelector('[role="alert"]').textContent, /숫자/);
+    assert.equal(saves, 0);
+    await setInput(view.container.querySelector('[aria-label="total 취득값"]'), "60");
+    await click(view.container, "확인 후 내 현황에 반영");
+    assert.equal(saves, 1);
+    assert.match(view.container.querySelector('[role="alert"]').textContent, /DB 저장 오류/);
+    assert.ok(view.container.querySelector("textarea").value, "failed save keeps the pasted input for retry");
+    await click(view.container, "취소");
+    assert.equal(view.container.querySelector("textarea").value, "");
+    assert.equal(localStorage.getItem("gradhelper.graduation.school-table.v1"), previous);
+  } finally { await view.unmount(); }
+});
+
+test("사용자 제공 학교 표와 자격증·논문 입력이 서버 저장 action에 정규화된 상태로 전달", async () => {
+  const calls = [];
+  const saveAction = async snapshot => { calls.push(snapshot); return success; };
+  const importer = mount();
+  try {
+    await importer.render(createElement(GraduationTableImport, { saveAction }));
+    await paste(importer.container, "", providedSchoolMarkdown);
+    await click(importer.container, "추출 결과 미리보기");
     for (const [id, current, target] of [["major-total", "31", "73"], ["total", "59", "135"], ["general-basic", "10", "10"], ["general-core", "6", "6"], ["general-elective", "12", "12"], ["topics", "3", "4"], ["hexa", "47", "30"]]) {
-      assert.equal(container.querySelector(`[aria-label="${id} 취득값"]`).value, current);
-      assert.equal(container.querySelector(`[aria-label="${id} 기준값"]`).value, target);
+      assert.equal(importer.container.querySelector(`[aria-label="${id} 취득값"]`).value, current);
+      assert.equal(importer.container.querySelector(`[aria-label="${id} 기준값"]`).value, target);
     }
-    assert.equal(container.querySelector('[aria-label="basic-course:englishforglobalcitizensiv 이수 상태"]').value, "short");
-    await setInput(container.querySelector("#school-observed-on"), "2026-12-19");
-    await click(container, "확인 후 내 현황에 반영");
-    assert.match(container.textContent, /1과목/);
-    assert.match(container.textContent, /76학점/);
-    assert.match(container.textContent, /주제군 3 \/ 4개 이수/);
-    assert.equal(container.querySelector("dialog").open, false);
-    await act(async () => container.querySelector('[aria-label="기초교양 상세 보기"]').click());
-    assert.equal(container.querySelector("dialog").open, true);
-    assert.match(container.querySelector("dialog").textContent, /English for Global Citizens IV부족/);
-    await click(container, "닫기");
-    assert.equal(container.querySelector("dialog").open, false);
-    await act(async () => container.querySelector('[aria-label="핵심교양 상세 보기"]').click());
-    assert.match(container.querySelector("dialog").textContent, /인성과소통충족/);
-    assert.match(container.querySelector("dialog").textContent, /미래설계와창직충족/);
-    await click(container, "닫기");
-    assert.equal(container.querySelector('[aria-label="JB-HEXA 상세 보기"]'), null);
-    assert.doesNotMatch(container.textContent, /기준값 미표시|2026학번 신입생 기준|PDF 7/);
-    const selects = [...container.querySelectorAll("label")];
-    const certificate = selects.find(label => label.textContent.startsWith("취득 자격증")).querySelector("select");
-    const thesis = selects.find(label => label.textContent.startsWith("졸업논문·대체")).querySelector("select");
-    await act(async () => { certificate.value = "CCNA"; certificate.dispatchEvent(new dom.window.Event("change", { bubbles: true })); });
-    await act(async () => { thesis.value = "met"; thesis.dispatchEvent(new dom.window.Event("change", { bubbles: true })); });
-    assert.deepEqual(JSON.parse(localStorage.getItem("gradhelper.graduation.school-table.v1")).personalRequirements, { certification: "CCNA", thesis: "met" });
-    await paste(container, "", providedSchoolMarkdown);
-    await click(container, "추출 결과 미리보기");
-    await click(container, "확인 후 내 현황에 반영");
-    assert.deepEqual(JSON.parse(localStorage.getItem("gradhelper.graduation.school-table.v1")).personalRequirements, { certification: "CCNA", thesis: "met" });
-    assert.equal(container.querySelector("textarea").value, "");
-  } finally { await act(async () => root.unmount()); container.remove(); }
+    assert.equal(importer.container.querySelector('[aria-label="basic-course:englishforglobalcitizensiv 이수 상태"]').value, "short");
+    await setInput(importer.container.querySelector("#school-observed-on"), "2026-12-19");
+    await click(importer.container, "확인 후 내 현황에 반영");
+    const saved = calls[0];
+    assert.match(importer.container.textContent, /저장했습니다/);
+    assert.equal(evaluateSchoolSnapshot(saved).results.find(item => item.id === "major-b").required, 15);
+    assert.ok(!Object.hasOwn(saved, "raw"));
+  } finally { await importer.unmount(); }
+
+  const snapshot = normalizeSchoolSnapshot({ ...parseSchoolTable({ text: providedSchoolMarkdown }), version: 1, observedOn: "2026-12-19" });
+  const personalCalls = [];
+  const personalSave = async value => { personalCalls.push(value); return success; };
+  const details = mount();
+  try {
+    await details.render(createElement(SchoolSnapshotView, { snapshot, evaluation: evaluateSchoolSnapshot(snapshot), saveAction: personalSave }));
+    assert.match(details.container.textContent, /1과목/);
+    assert.match(details.container.textContent, /76학점/);
+    assert.match(details.container.textContent, /주제군 3 \/ 4개 이수/);
+    await act(async () => details.container.querySelector('[aria-label="기초교양 상세 보기"]').click());
+    assert.equal(details.container.querySelector("dialog").open, true);
+    assert.match(details.container.querySelector("dialog").textContent, /English for Global Citizens IV부족/);
+    await click(details.container, "닫기");
+    await act(async () => details.container.querySelector('[aria-label="핵심교양 상세 보기"]').click());
+    assert.match(details.container.querySelector("dialog").textContent, /인성과소통충족/);
+    assert.match(details.container.querySelector("dialog").textContent, /미래설계와창직충족/);
+    await click(details.container, "닫기");
+    const labels = [...details.container.querySelectorAll("label")];
+    const certificate = labels.find(label => label.textContent.startsWith("취득 자격증")).querySelector("select");
+    await setSelect(certificate, "CCNA");
+    assert.equal(personalCalls.length, 1);
+    assert.deepEqual(personalCalls[0].personalRequirements, { certification: "CCNA", thesis: "unknown" });
+    assert.equal(details.container.querySelector('[aria-label="JB-HEXA 상세 보기"]'), null);
+    assert.doesNotMatch(details.container.textContent, /기준값 미표시|PDF 7/);
+  } finally { await details.unmount(); }
 });

@@ -27,6 +27,7 @@ export function createSchoolDashboardData(base: DashboardData, snapshot: SchoolS
   const evaluation = evaluateSchoolSnapshot(snapshot);
   return {
     ...base,
+    isExample: false,
     credits: evaluation.credits,
     hexa: { recognizedPoints: evaluation.hexa.recognized, pendingPoints: evaluation.hexa.pending },
     creditAreas: evaluation.results.filter(item => item.kind === "credits" && item.basis === "confirmed" && item.id !== "total").map(item => ({

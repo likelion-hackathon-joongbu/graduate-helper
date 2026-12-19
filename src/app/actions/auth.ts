@@ -1,5 +1,6 @@
 "use server";
 
+import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 import { isSupabaseConfigured } from "@/lib/supabase/config";
@@ -31,6 +32,7 @@ export async function signInAction(previous: AuthActionState = emptyState, formD
   const { email, password } = credentials;
   const { error } = await supabase.auth.signInWithPassword({ email, password });
   if (error) return { message: "로그인하지 못했습니다. 이메일과 비밀번호, Supabase Auth 설정을 확인해 주세요.", error: true };
+  revalidatePath("/", "layout");
   redirect(getSafeNextPath(formData.get("next")));
 }
 
@@ -50,7 +52,10 @@ export async function signUpAction(previous: AuthActionState = emptyState, formD
   });
 
   if (error) return { message: "회원가입을 완료하지 못했습니다. 입력 정보와 Supabase Auth 설정을 확인해 주세요.", error: true };
-  if (data.session) redirect("/dashboard");
+  if (data.session) {
+    revalidatePath("/", "layout");
+    redirect("/dashboard");
+  }
   return { message: "가입 요청을 보냈습니다. 이메일 인증을 마친 뒤 로그인해 주세요.", error: false };
 }
 
@@ -61,5 +66,6 @@ export async function signOutAction(): Promise<never> {
   const { error } = await supabase.auth.signOut({ scope: "local" });
   if (error) redirect("/settings?auth=signout-error");
 
+  revalidatePath("/", "layout");
   redirect("/login?auth=signed-out");
 }
