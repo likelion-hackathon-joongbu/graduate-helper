@@ -1,15 +1,19 @@
+"use client";
+
 import Link from "next/link";
 import { dashboardExample } from "@/data/dashboard-example";
 import { Badge } from "@/components/ui/badge";
 import { Card } from "@/components/ui/card";
 import { SectionHeading } from "@/components/ui/section-heading";
 import { Icon } from "@/components/layout/workspace-shell";
+import { useSchoolSnapshot } from "@/lib/graduation/use-school-snapshot";
+import { createSchoolDashboardData } from "@/lib/graduation/dashboard";
 
-function MetricCard({ title, value, unit, detail, icon, tone = "green" }: { title: string; value: number; unit: string; detail: string; icon: "book" | "target" | "spark"; tone?: "green" | "amber" }) {
+function MetricCard({ title, value, unit, detail, icon, tone = "green" }: { title: string; value: number | null; unit: string; detail: string; icon: "book" | "target" | "spark"; tone?: "green" | "amber" }) {
   return (
     <Card className="p-5 sm:p-6">
       <div className="flex items-start justify-between gap-4">
-        <div><p className="text-sm font-semibold text-[#76837b]">{title}</p><p className="mt-3 text-[30px] font-extrabold tracking-[-0.04em] text-[#223329]">{value.toLocaleString("ko-KR")}<span className="ml-1.5 text-sm font-semibold tracking-normal text-[#758279]">{unit}</span></p></div>
+        <div><p className="text-sm font-semibold text-[#76837b]">{title}</p><p className="mt-3 text-[30px] font-extrabold tracking-[-0.04em] text-[#223329]">{value === null ? "확인 필요" : value.toLocaleString("ko-KR")}<span className="ml-1.5 text-sm font-semibold tracking-normal text-[#758279]">{value === null ? "" : unit}</span></p></div>
         <span className={`flex h-10 w-10 items-center justify-center rounded-xl ${tone === "amber" ? "bg-[#fff4dc] text-[#a7771d]" : "bg-[#eaf5ed] text-[#176b45]"}`}><Icon name={icon} size={20} /></span>
       </div>
       <p className="mt-3 text-xs leading-5 text-[#849087]">{detail}</p>
@@ -18,8 +22,10 @@ function MetricCard({ title, value, unit, detail, icon, tone = "green" }: { titl
 }
 
 export function DashboardView({ demoEntry = false }: { demoEntry?: boolean }) {
-  const data = dashboardExample;
-  const plannedCredits = data.credits.withPlan - data.credits.earned;
+  const snapshot = useSchoolSnapshot();
+  const schoolData = snapshot ? createSchoolDashboardData(dashboardExample, snapshot) : null;
+  const data = schoolData ?? dashboardExample;
+  const plannedCredits = data.credits.withPlan !== null && data.credits.earned !== null ? data.credits.withPlan - data.credits.earned : null;
 
   return (
     <div className="grid gap-7">
@@ -27,40 +33,46 @@ export function DashboardView({ demoEntry = false }: { demoEntry?: boolean }) {
         <div className="pointer-events-none absolute -right-10 -top-16 h-64 w-64 rounded-full border-[38px] border-white/[0.055]" />
         <div className="pointer-events-none absolute right-28 top-28 h-20 w-20 rounded-full bg-[#83c797]/10 blur-xl" />
         <div className="relative max-w-3xl">
-          <div className="mb-5 flex flex-wrap items-center gap-2"><Badge className="bg-white/15 text-white">예시 데이터</Badge><Badge className="bg-[#f6d88a]/20 text-[#ffe7ac]">공식 기준 아님</Badge></div>
+          <div className="mb-5 flex flex-wrap items-center gap-2"><Badge className="bg-white/15 text-white">{snapshot ? "학교 현황 반영" : "예시 데이터"}</Badge><Badge className="bg-[#f6d88a]/20 text-[#ffe7ac]">{snapshot ? `조회일 ${snapshot.observedOn}` : "공식 기준 아님"}</Badge></div>
           <p className="text-sm font-medium text-[#c4e3ce]">{demoEntry ? "GradHelper 화면 미리보기" : "졸업 준비, 한눈에 살펴보기"}</p>
-          <h1 className="mt-2 text-2xl font-extrabold tracking-[-0.04em] sm:text-[32px]">안녕하세요, {data.student.major} {data.student.admissionYear}학번 학생</h1>
-          <p className="mt-3 max-w-2xl text-sm leading-6 text-[#d4e9da]">이 화면의 학점·HEXA 수치와 활동 유형은 UI 검토를 위한 임의 예시입니다. 실제 졸업 기준이나 모집 정보로 해석하지 마세요.</p>
-          <Link href="/graduation" className="mt-6 inline-flex min-h-10 items-center gap-2 rounded-xl bg-white px-4 text-sm font-bold text-[#155f3d] transition hover:bg-[#eff8f1]">졸업 체크 준비 화면 보기 <Icon name="arrow" size={16} /></Link>
+          <h1 className="mt-2 text-2xl font-extrabold tracking-[-0.04em] sm:text-[32px]">{snapshot ? "학교 현황으로 졸업 준비를 확인해보세요" : `안녕하세요, ${data.student.major} ${data.student.admissionYear}학번 학생`}</h1>
+          <p className="mt-3 max-w-2xl text-sm leading-6 text-[#d4e9da]">{snapshot ? "학점과 HEXA는 확인 후 반영한 학교 표 기준입니다. 추천 활동·일정·할 일은 예시입니다." : "이 화면의 학점·HEXA 수치와 활동 유형은 UI 검토를 위한 임의 예시입니다. 실제 졸업 기준이나 모집 정보로 해석하지 마세요."}</p>
+          <Link href="/graduation" className="mt-6 inline-flex min-h-10 items-center gap-2 rounded-xl bg-white px-4 text-sm font-bold text-[#155f3d] transition hover:bg-[#eff8f1]">졸업 체크 보기 <Icon name="arrow" size={16} /></Link>
         </div>
       </section>
 
+      {schoolData && <section aria-label="학교 현황 졸업요건 요약" className="grid gap-4 sm:grid-cols-3">
+        <MetricCard title="남은 총학점" value={schoolData.graduation.summary.remainingCredits} unit="학점" detail="졸업 체크와 같은 학교 현황 판정" icon="book" />
+        <MetricCard title="남은 필수과목" value={schoolData.graduation.summary.requiredCoursesNeedReview ? null : schoolData.graduation.summary.missingRequiredCourses.length} unit="과목" detail={schoolData.graduation.summary.missingRequiredCourses.join(", ") || "기초·핵심교양 개별 과목 기준"} icon="target" />
+        <MetricCard title="부족한 HEXA" value={schoolData.graduation.summary.hexaRemaining} unit="점" detail="인정 대기 점수 제외" icon="spark" />
+      </section>}
+
       <section>
-        <SectionHeading title="학점 요약" description="취득 학점과 계획을 포함한 예시 집계입니다." />
+        <SectionHeading title="학점 요약" description={snapshot ? "학교 조회 시점의 확정 취득입니다. 예정 기록은 별도로 관리합니다." : "취득 학점과 계획을 포함한 예시 집계입니다."} />
         <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-          <MetricCard title="취득 학점" value={data.credits.earned} unit="학점" detail="예시 데이터 · 공식 기준 아님" icon="book" />
-          <MetricCard title="계획 포함" value={data.credits.withPlan} unit="학점" detail={`계획 학점 ${plannedCredits}학점을 단순 합산한 예시`} icon="target" />
-          <MetricCard title="HEXA 인정" value={data.hexa.recognizedPoints} unit="점" detail="인정 완료 예시 점수" icon="spark" />
-          <MetricCard title="HEXA 대기" value={data.hexa.pendingPoints} unit="점" detail="인정 대기 예시 점수 · 실제 반영 전" icon="spark" tone="amber" />
+          <MetricCard title="취득 학점" value={data.credits.earned} unit="학점" detail={snapshot ? "학교 표의 총 취득학점" : "예시 데이터 · 공식 기준 아님"} icon="book" />
+          <MetricCard title={snapshot ? "조회 시점 현황" : "계획 포함"} value={data.credits.withPlan} unit="학점" detail={snapshot ? "예정 과목과 이중 합산 제외" : `계획 학점 ${plannedCredits}학점을 단순 합산한 예시`} icon="target" />
+          <MetricCard title="HEXA 인정" value={data.hexa.recognizedPoints} unit="점" detail={snapshot ? "학교 표의 인정 완료 점수" : "인정 완료 예시 점수"} icon="spark" />
+          <MetricCard title="HEXA 대기" value={data.hexa.pendingPoints} unit="점" detail={snapshot ? "표에 없으면 확인 필요" : "인정 대기 예시 점수 · 실제 반영 전"} icon="spark" tone="amber" />
         </div>
       </section>
 
       <div className="grid gap-7 xl:grid-cols-[1.2fr_0.8fr]">
         <section>
-          <SectionHeading title="영역별 이수 현황" description="영역 이름과 수치는 교체 가능한 화면 확인용 예시입니다." action={<Badge tone="gray">판정 없음</Badge>} />
+          <SectionHeading title="영역별 이수 현황" description={snapshot ? "학교 표의 영역별 값이며 소계는 하위 영역을 포함합니다." : "영역 이름과 수치는 교체 가능한 화면 확인용 예시입니다."} action={<Badge tone="gray">{snapshot ? "학교 표 기준" : "판정 없음"}</Badge>} />
           <Card className="overflow-hidden">
             <div className="hidden grid-cols-[1.1fr_0.8fr_0.8fr_0.8fr] gap-3 border-b border-[#edf0ed] bg-[#fafbfa] px-5 py-3 text-xs font-semibold text-[#8a958d] sm:grid"><span>영역</span><span>취득</span><span>계획</span><span>포함 합계</span></div>
             <div className="divide-y divide-[#edf0ed]">
               {data.creditAreas.map((area) => (
                 <div key={area.id} className="grid gap-2 px-5 py-4 sm:grid-cols-[1.1fr_0.8fr_0.8fr_0.8fr] sm:items-center sm:gap-3">
                   <div><p className="text-sm font-bold text-[#304036]">{area.label}</p><p className="mt-1 text-xs text-[#98a29b] sm:hidden">{area.note}</p></div>
-                  <p className="text-xs text-[#78857c] sm:text-sm"><span className="sm:hidden">취득 </span>{area.earnedCredits}학점</p>
-                  <p className="text-xs text-[#78857c] sm:text-sm"><span className="sm:hidden">계획 </span>{area.plannedCredits}학점</p>
-                  <p className="text-sm font-bold text-[#176b45]">{area.earnedCredits + area.plannedCredits}학점</p>
+                  <p className="text-xs text-[#78857c] sm:text-sm"><span className="sm:hidden">취득 </span>{area.earnedCredits === null ? "확인 필요" : `${area.earnedCredits}학점`}</p>
+                  <p className="text-xs text-[#78857c] sm:text-sm"><span className="sm:hidden">계획 </span>{area.plannedCredits === null ? "미제공" : `${area.plannedCredits}학점`}</p>
+                  <p className="text-sm font-bold text-[#176b45]">{area.earnedCredits === null ? "확인 필요" : `${area.earnedCredits + (area.plannedCredits ?? 0)}학점`}</p>
                 </div>
               ))}
             </div>
-            <div className="border-t border-[#edf0ed] px-5 py-3 text-xs leading-5 text-[#8a958d]">공식 이수 영역·필요 학점·졸업 여부를 나타내지 않습니다.</div>
+            <div className="border-t border-[#edf0ed] px-5 py-3 text-xs leading-5 text-[#8a958d]">{snapshot ? "필수과목과 주제군 상태는 졸업 체크에서 별도로 확인해주세요." : "공식 이수 영역·필요 학점·졸업 여부를 나타내지 않습니다."}</div>
           </Card>
         </section>
 
