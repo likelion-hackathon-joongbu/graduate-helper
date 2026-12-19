@@ -8,6 +8,10 @@ import { certificationOptions, demoGraduationCriteria } from "@/data/graduation-
 import { createGraduationExample } from "@/data/graduation-example";
 import { evaluateGraduation } from "@/lib/graduation/evaluate";
 import type { EvaluationMode, RequirementStatus } from "@/types/graduation";
+import { GraduationTableImport } from "@/components/graduation/graduation-table-import";
+import { SchoolSnapshotView } from "@/components/graduation/school-snapshot-view";
+import { useSchoolSnapshot } from "@/lib/graduation/use-school-snapshot";
+import { evaluateSchoolSnapshot } from "@/lib/graduation/school-snapshot";
 
 const statusLabels: Record<RequirementStatus, string> = { met: "충족", short: "부족", needs_review: "확인 필요" };
 const recognitionLabels = { recognized: "인정 완료", pending: "인정 대기", planned: "참여 예정" };
@@ -19,6 +23,7 @@ function SummaryCard({ label, value, detail }: { label: string; value: string; d
 }
 
 export function GraduationView() {
+  const snapshot = useSchoolSnapshot();
   const [mode, setMode] = useState<EvaluationMode>("confirmed");
   const evaluation = evaluateGraduation(criteria, student, mode);
   const { summary } = evaluation;
@@ -31,8 +36,10 @@ export function GraduationView() {
     <div className="grid gap-7">
       <section>
         <h1 className="text-2xl font-extrabold tracking-tight text-[#203127] sm:text-3xl">졸업까지 남은 요건</h1>
-        <p className="mt-2 text-sm leading-6 text-[#718078]">고양캠퍼스 · 정보보호학전공 · 2026학번 · 단일전공 · 일반 신입학</p>
+        {!snapshot && <p className="mt-2 text-sm leading-6 text-[#718078]">고양캠퍼스 · 정보보호학전공 · 2026학번 · 단일전공 · 일반 신입학</p>}
       </section>
+      <GraduationTableImport />
+      {snapshot ? <SchoolSnapshotView evaluation={evaluateSchoolSnapshot(snapshot)} /> : <>
 
       <Card className="p-5">
         <fieldset className="flex flex-wrap gap-4 text-sm text-[#304036]">
@@ -79,6 +86,7 @@ export function GraduationView() {
       </section>
 
       <p className="text-xs text-[#718078]">최종 졸업사정 결과는 학교에서 확인해주세요.</p>
+      </>}
     </div>
   );
 }
