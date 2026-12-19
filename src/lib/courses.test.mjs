@@ -25,3 +25,11 @@ test("시간표는 같은 요일에 실제로 겹치는 시간만 충돌로 판�
   assert.equal(overlaps(a, { ...a, start: "10:00", end: "11:00" }), false);
   assert.equal(overlaps(a, { ...a, day: "화" }), false);
 });
+
+test("교시로 가져온 수업은 같은 요일의 겹치는 교시만 충돌로 판단한다", () => {
+  const a = { day: "화", start: "", end: "", location: "", periods: [1, 2] };
+  assert.equal(overlaps(a, { ...a, periods: [2, 3] }), true);
+  assert.equal(overlaps(a, { ...a, periods: [3, 4] }), false);
+  assert.equal(overlaps(a, { ...a, day: "수" }), false);
+  assert.equal(overlaps(a, { day: "화", start: "09:10", end: "10:00", location: "" }), false);
+});

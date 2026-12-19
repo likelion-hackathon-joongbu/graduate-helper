@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import vm from "node:vm";
+import { JSDOM } from "jsdom";
 
 const canvasSource = await readFile(new URL("../../extension/lms/canvas.js", import.meta.url), "utf8");
 const backgroundSource = await readFile(new URL("../../extension/lms/background.js", import.meta.url), "utf8");
@@ -9,7 +10,8 @@ const backgroundSource = await readFile(new URL("../../extension/lms/background.
 function loadCanvas(fetch) {
   let listener;
   const chrome = { runtime: { id: "extension-id", onMessage: { addListener: callback => { listener = callback; } } } };
-  vm.runInNewContext(canvasSource, { chrome, fetch, URL, location: { origin: "https://ccanvas.joongbu.ac.kr" } });
+  const { document } = new JSDOM("<!doctype html><html><body></body></html>").window;
+  vm.runInNewContext(canvasSource, { chrome, fetch, URL, document, location: { origin: "https://ccanvas.joongbu.ac.kr" } });
   return () => new Promise(resolve => listener({ type: "READ_CANVAS_COURSES" }, { id: "extension-id" }, resolve));
 }
 
@@ -25,8 +27,31 @@ test("Canvas 페이지를 끝까지 읽고 요청된 과목 기본 정보만 전
   assert.equal(requests.length, 2);
   assert(requests.every(r => new URL(r.url).pathname === "/api/v1/courses" && r.options.credentials === "same-origin"));
   assert.equal(result.courses.length, 2);
-  assert.deepEqual(Object.keys(result.courses[0]).sort(), ["code", "id", "name", "termId", "termName"]);
+  assert.deepEqual(Object.keys(result.courses[0]).sort(), ["code", "id", "meetings", "name", "termId", "termName"]);
   assert.equal(result.courses[1].termName, "학기 정보 없음");
+});
+
+test("강의계획서의 수업시간만 교시로 읽고 상담시간과 원문은 전달하지 않는다", async () => {
+  const html = `<table><tr><th>상담시간</th><td>수요일 1:10시</td><th>수업시간</th><td>화(1,2)</td><th>이수구분</th><td>기초교양</td></tr></table>`;
+  let requested;
+  const read = loadCanvas(async url => {
+    requested = new URL(url);
+    return new Response(JSON.stringify([{ id: 1, name: "English", term: { id: 10 }, syllabus_body: html }]), { headers: { "Content-Type": "application/json" } });
+  });
+  const result = await read();
+  assert.equal(result.ok, true);
+  assert.ok(requested.searchParams.getAll("include[]").includes("syllabus_body"));
+  assert.deepEqual(JSON.parse(JSON.stringify(result.courses[0].meetings)), [{ day: "화", start: "", end: "", location: "", periods: [1, 2] }]);
+  assert.equal("syllabus_body" in result.courses[0], false);
+  assert.doesNotMatch(JSON.stringify(result), /상담시간|1:10시|기초교양/);
+});
+
+test("수업시간이 없거나 일부만 해석되는 경우에는 교시를 추측하지 않는다", async () => {
+  const values = ["화(1,2) / 목 3교시", "화(0,2)", "미정"];
+  const data = values.map((value, index) => ({ id: index + 1, name: `과목 ${index}`, syllabus_body: `<table><tr><td>수업시간</td><td>${value}</td></tr></table>` }));
+  const result = await loadCanvas(async () => new Response(JSON.stringify(data), { headers: { "Content-Type": "application/json" } }))();
+  assert.equal(result.ok, true);
+  assert.ok(result.courses.every(course => course.meetings.length === 0));
 });
 
 test("로그인 만료와 다른 도메인으로 이동하는 페이지는 실패로 알린다", async () => {

@@ -1,7 +1,36 @@
 (() => {
   if (location.origin !== "https://ccanvas.joongbu.ac.kr") return;
+  function readClassPeriods(html) {
+    if (typeof html !== "string" || !html.trim() || html.length > 1000000) return [];
+    try {
+      // The syllabus is never added to the page or sent to GradHelper; read only the labelled cell.
+      const template = document.createElement("template");
+      template.innerHTML = html;
+      const values = [];
+      for (const row of template.content.querySelectorAll("tr")) {
+        const cells = Array.from(row.children).filter(cell => cell.tagName === "TH" || cell.tagName === "TD");
+        for (let i = 0; i < cells.length - 1; i++) {
+          if ((cells[i].textContent ?? "").replace(/\s+/g, "") === "수업시간") values.push((cells[i + 1].textContent ?? "").trim());
+        }
+      }
+      if (values.length !== 1 || !values[0] || values[0].length > 300) return [];
+      const value = values[0];
+      const pattern = /([월화수목금토일])(?:요일)?\s*[（(]\s*(\d+(?:\s*[,，]\s*\d+)*)\s*[）)]/g;
+      const matches = [...value.matchAll(pattern)];
+      if (!matches.length || value.replace(pattern, "").replace(/[\s,，;/·]+/g, "")) return [];
+      const byDay = new Map();
+      for (const match of matches) {
+        const periods = match[2].split(/[,，]/).map(part => Number(part.trim()));
+        if (periods.some(period => !Number.isInteger(period) || period < 1 || period > 15)) return [];
+        const current = byDay.get(match[1]) ?? new Set();
+        for (const period of periods) current.add(period);
+        byDay.set(match[1], current);
+      }
+      return [...byDay].map(([day, periods]) => ({ day, start: "", end: "", location: "", periods: [...periods].sort((a, b) => a - b) }));
+    } catch { return []; }
+  }
   async function getCourses() {
-    let next = new URL("/api/v1/courses?enrollment_state=active&enrollment_type=student&include%5B%5D=term&per_page=100", location.origin);
+    let next = new URL("/api/v1/courses?enrollment_state=active&enrollment_type=student&include%5B%5D=term&include%5B%5D=syllabus_body&per_page=100", location.origin);
     const courses = [];
     const visited = new Set();
     while (next) {
@@ -22,7 +51,8 @@
         const termId = String(course.term?.id ?? course.enrollment_term_id ?? "");
         courses.push({ id, name: course.name.slice(0, 200), code: typeof course.course_code === "string" ? course.course_code.slice(0, 200) : "",
           termId: /^\d{1,20}$/.test(termId) ? termId : "unknown",
-          termName: typeof course.term?.name === "string" ? course.term.name.slice(0, 200) : "학기 정보 없음" });
+          termName: typeof course.term?.name === "string" ? course.term.name.slice(0, 200) : "학기 정보 없음",
+          meetings: readClassPeriods(course.syllabus_body) });
       }
       const links = response.headers.get("link") ?? "";
       const found = links.split(",").map(part => part.match(/<([^>]+)>\s*;\s*rel="?next"?/i)).find(Boolean);

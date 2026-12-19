@@ -1,7 +1,8 @@
 export type CourseStatus = "completed" | "in_progress" | "planned" | "cancelled" | "failed";
 export type CreditCategory = "general_basic" | "general_core" | "general_elective" | "major_basic" | "major_career" | "major_required" | "major_elective" | "elective";
 export type Semester = "1" | "summer" | "2" | "winter";
-export type Meeting = { day: string; start: string; end: string; location: string };
+// 교시만 확인된 수업은 실제 시각을 추정하지 않고 start/end를 비워 둔다.
+export type Meeting = { day: string; start: string; end: string; location: string; periods?: number[] };
 
 // Fields shared with feat/graduation-hexa's CourseRecord; extra fields support the timetable.
 export type Course = {
@@ -45,5 +46,7 @@ export function summarizeCourses(courses: Course[]) {
 }
 
 export function overlaps(a: Meeting, b: Meeting) {
-  return a.day === b.day && a.start < b.end && b.start < a.end;
+  if (a.day !== b.day) return false;
+  if (a.periods?.length && b.periods?.length && a.periods.some(period => b.periods!.includes(period))) return true;
+  return Boolean(a.start && a.end && b.start && b.end && a.start < b.end && b.start < a.end);
 }

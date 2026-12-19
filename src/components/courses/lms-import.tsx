@@ -5,10 +5,16 @@ import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { SelectInput, TextInput } from "@/components/ui/field";
 import { semesters, type Semester } from "@/lib/courses";
-import { prepareLmsCourses, readCanvasCourses, type CanvasCourse } from "@/lib/lms-import";
+import { mergeLmsCourses, readCanvasCourses, type CanvasCourse } from "@/lib/lms-import";
 import { useCourses } from "./provider";
 
 type ExtensionResult = { ok?: boolean; error?: string; courses?: unknown };
+const formatMeeting = (meeting: CanvasCourse["meetings"][number]) => [
+  `${meeting.day}요일`,
+  meeting.periods?.length ? `${meeting.periods.join(", ")}교시` : "",
+  meeting.start && meeting.end ? `${meeting.start}–${meeting.end}` : "",
+  meeting.location,
+].filter(Boolean).join(" ");
 
 function requestCanvasCourses(): Promise<ExtensionResult> {
   return new Promise((resolve, reject) => {
@@ -57,9 +63,9 @@ export function LmsImport() {
     if (!termId || !semester || !/^\d{4}$/.test(year) || parsedYear < 2000 || parsedYear > 2100) {
       setError("가져올 Canvas 학기와 기록할 연도·학기를 확인해 주세요."); return;
     }
-    const added = prepareLmsCourses(courses, selected, parsedYear, semester, () => crypto.randomUUID());
-    if (added.length && !save([...courses, ...added])) { setError("과목을 저장하지 못했습니다. 브라우저 저장 설정을 확인해 주세요."); return; }
-    setMessage(`${added.length}개 과목을 추가했습니다. 이미 가져온 ${selected.length - added.length}개는 기존 내용을 유지했습니다.`);
+    const result = mergeLmsCourses(courses, selected, parsedYear, semester, () => crypto.randomUUID());
+    if ((result.added || result.updated) && !save(result.courses)) { setError("과목을 저장하지 못했습니다. 브라우저 저장 설정을 확인해 주세요."); return; }
+    setMessage(`${result.added}개 과목을 추가하고 기존 과목 ${result.updated}개의 비어 있는 시간표를 채웠습니다. 직접 입력한 시간표는 유지했습니다.`);
     setError(""); setImported(null); setTermId("");
   }
 
@@ -75,8 +81,8 @@ export function LmsImport() {
         <li>Canvas와 GradHelper 탭을 새로고침하고 Canvas에 로그인한 뒤 ‘LMS 과목 불러오기’를 누릅니다.</li>
       </ol>
     </details>
-    <p className="text-xs leading-5 text-[#718078]">Canvas 과목 목록에서 과목명·코드·학기만 사용합니다. 비밀번호를 입력받지 않으며 과제와 성적은 별도 조회하지 않습니다. <a href="https://ccanvas.joongbu.ac.kr/" target="_blank" rel="noreferrer" className="font-bold text-[#176b45] underline">Canvas 열기 ↗</a></p>
-    <p className="text-xs leading-5 text-[#718078]">개발용 확장 프로그램은 로컬 3000번 포트에서만 작동합니다. 가져온 과목은 학사 정보 확인 후 수정에서 학점·이수구분·이수 상태를 입력하고 인정 여부 확인 체크를 해제해야 집계됩니다. 수업 시간도 직접 입력해 주세요.</p>
+    <p className="text-xs leading-5 text-[#718078]">Canvas 과목명·코드·학기와 강의계획서의 수업 요일·교시만 가져옵니다. 비밀번호를 입력받지 않으며 과제와 성적은 별도 조회하지 않습니다. <a href="https://ccanvas.joongbu.ac.kr/" target="_blank" rel="noreferrer" className="font-bold text-[#176b45] underline">Canvas 열기 ↗</a></p>
+    <p className="text-xs leading-5 text-[#718078]">개발용 확장 프로그램은 로컬 3000번 포트에서만 작동합니다. 인식한 수업 요일·교시는 학교 강의계획서와 비교해 주세요. 학점·이수구분·이수 상태는 직접 확인한 뒤 수정해야 집계됩니다.</p>
     {error && <p role="alert" className="text-sm text-rose-700">{error}</p>}
     {message && <p role="status" className="text-sm text-[#176b45]">{message}</p>}
     {imported && imported.length > 0 && <div className="grid gap-4 border-t border-[#e8ede9] pt-4">
@@ -87,7 +93,7 @@ export function LmsImport() {
         <label className="grid gap-2 text-sm font-semibold">기록할 학기<SelectInput value={semester} onChange={e => setSemester(e.target.value as Semester | "")}><option value="">학기 선택</option>{Object.entries(semesters).map(([key, label]) => <option value={key} key={key}>{label}</option>)}</SelectInput></label>
       </div>
       <p className="text-xs text-[#718078]">Canvas 학기가 불분명하면 먼저 학교 LMS에서 확인해 주세요. Canvas 코드는 학사 과목코드와 다를 수 있습니다.</p>
-      {termId && <div className="rounded-xl bg-[#f5f8f5] p-3"><p className="text-sm font-semibold">선택한 학기 {selected.length}개 과목</p><ul className="mt-2 list-inside list-disc text-sm text-[#54635a]">{selected.map(course => <li key={course.id}>{course.name}{course.code ? ` · ${course.code}` : ""}</li>)}</ul></div>}
+      {termId && <div className="rounded-xl bg-[#f5f8f5] p-3"><p className="text-sm font-semibold">선택한 학기 {selected.length}개 과목</p><ul className="mt-2 list-inside list-disc text-sm text-[#54635a]">{selected.map(course => <li key={course.id}>{course.name}{course.code ? ` · ${course.code}` : ""} · {course.meetings.length ? course.meetings.map(formatMeeting).join(" / ") : "수업 시간 확인 필요"}</li>)}</ul></div>}
       <div><Button type="button" disabled={!termId || !year || !semester} onClick={addCourses}>선택 학기 과목 추가</Button></div>
     </div>}
   </Card>;
