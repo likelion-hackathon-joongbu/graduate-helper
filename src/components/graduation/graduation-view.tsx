@@ -16,7 +16,8 @@ export function GraduationView({
   saveAction,
 }: { initialSnapshot: SchoolSnapshot | null; initialRevision?: number | null; snapshotStatus?: SnapshotLoadStatus; saveAction: SnapshotSaveAction }) {
   const [record, setRecord] = useState<SnapshotRecord | null>(null);
-  const [importOpen, setImportOpen] = useState(false);
+  // First import is an active editor too: a newer server record must not unmount it.
+  const [importOpen, setImportOpen] = useState(initialSnapshot === null);
   const [notice, setNotice] = useState("");
   const current = record && (initialRevision === null || (record.revision ?? 0) >= initialRevision)
     ? record : { snapshot: initialSnapshot, revision: initialRevision };

@@ -281,3 +281,97 @@ test("개인 입력 저장 실패는 선택값을 보존하고 취소는 저장�
   await click(view.container,'수정 취소');assert.equal(cert().value,'');assert.match(view.container.textContent,/76학점/);
  }finally{await view.unmount();}
 });
+
+for (const resolution of ['retry', 'cancel']) {
+  test(`최초 등록 두 탭 경쟁: 충돌 입력 보존 후 ${resolution === 'retry' ? '최신 revision 재시도' : '취소로 먼저 저장된 현황 유지'}`, async () => {
+    const { saveSchoolSnapshotForUser } = await import('./persistence-core.ts');
+    let row = null;
+    const calls = [];
+    const results = [];
+    const repository = {
+      async findByUserId() { return { row: structuredClone(row), error: null }; },
+      async saveForUser(_userId, snapshot, expectedRevision) {
+        if ((row?.revision ?? null) !== expectedRevision) return { error: null, conflict: true };
+        const { personalRequirements, ...school } = snapshot;
+        row = { snapshot: school, personalRequirements, revision: (expectedRevision ?? 0) + 1 };
+        return { error: null, conflict: false };
+      },
+    };
+    const saveAction = async request => {
+      calls.push(request);
+      const result = await saveSchoolSnapshotForUser('same-account', request, repository);
+      results.push(result);
+      return result.ok
+        ? { ...success, record: { snapshot: result.snapshot, revision: result.revision } }
+        : { status: result.reason, message: result.message, latest: result.latest };
+    };
+    const first = mount();
+    const second = mount();
+    try {
+      for (const view of [first, second]) {
+        await view.render(createElement(GraduationView, { initialSnapshot: null, initialRevision: null, saveAction }));
+        await paste(view.container, '', providedSchoolMarkdown);
+        await click(view.container, '추출 결과 미리보기');
+      }
+      await setInput(first.container.querySelector('input[type="date"]'), '2026-12-18');
+      await setInput(second.container.querySelector('input[type="date"]'), '2026-12-20');
+      await setInput(second.container.querySelector('[aria-label="total 취득값"]'), '60');
+      const textarea = second.container.querySelector('textarea');
+      const raw = textarea.value;
+      await click(first.container, '확인 후 내 현황에 반영');
+      const firstSaved = structuredClone(row);
+      await click(second.container, '확인 후 내 현황에 반영');
+      assert.deepEqual(results.map(result => result.ok), [true, false]);
+      assert.equal(results[1].reason, 'conflict');
+      assert.deepEqual(calls.map(request => request.expectedRevision), [null, null]);
+      assert.deepEqual(row, firstSaved);
+      assert.equal(second.container.querySelector('textarea'), textarea, '편집 컴포넌트를 언마운트하지 않음');
+      assert.equal(textarea.value, raw);
+      assert.equal(second.container.querySelector('input[type="date"]').value, '2026-12-20');
+      assert.equal(second.container.querySelector('[aria-label="total 취득값"]').value, '60');
+      assert.match(second.container.querySelector('[role="alert"]').textContent, /다른 탭/);
+      assert.match(second.container.textContent, /조회일 2026-12-18/);
+      assert.match(second.container.textContent, /76학점/);
+      const apply = [...second.container.querySelectorAll('button')].find(button => button.textContent === '확인 후 내 현황에 반영');
+      assert.equal(apply.disabled, true);
+      if (resolution === 'retry') {
+        await click(second.container, '최신 현황을 확인했습니다');
+        await click(second.container, '확인 후 내 현황에 반영');
+        assert.equal(calls[2].expectedRevision, 1);
+        assert.equal(results[2].ok, true);
+        assert.equal(row.revision, 2);
+        assert.equal(row.snapshot.observedOn, '2026-12-20');
+        assert.equal(row.snapshot.items.find(item => item.id === 'total').acquired, 60);
+        assert.match(second.container.textContent, /75학점/);
+      } else {
+        await click(second.container, '취소');
+        assert.deepEqual(row, firstSaved);
+        assert.equal(calls.length, 2);
+        assert.match(second.container.textContent, /조회일 2026-12-18/);
+        assert.match(second.container.textContent, /76학점/);
+      }
+      assert.equal(second.container.querySelector('textarea'), null);
+      assert.ok([...second.container.querySelectorAll('button')].some(button => button.textContent === '다시 가져오기'));
+    } finally { await first.unmount(); await second.unmount(); }
+  });
+}
+
+test('최초 가져오기 편집 중 서버 현황 props가 갱신되어도 원문·미리보기·조회일 유지', async () => {
+  const view = mount();
+  const saveAction = async () => { throw new Error('이 테스트에서는 저장하지 않음'); };
+  try {
+    await view.render(createElement(GraduationView, { initialSnapshot: null, initialRevision: null, saveAction }));
+    await paste(view.container, '', providedSchoolMarkdown);
+    await click(view.container, '추출 결과 미리보기');
+    await setInput(view.container.querySelector('input[type="date"]'), '2026-12-20');
+    await setInput(view.container.querySelector('[aria-label="total 취득값"]'), '60');
+    const textarea = view.container.querySelector('textarea');
+    await view.render(createElement(GraduationView, { initialSnapshot: schoolFixture(), initialRevision: 1, saveAction }));
+    assert.equal(view.container.querySelector('textarea'), textarea);
+    assert.equal(view.container.querySelector('input[type="date"]').value, '2026-12-20');
+    assert.equal(view.container.querySelector('[aria-label="total 취득값"]').value, '60');
+    await click(view.container, '취소');
+    assert.equal(view.container.querySelector('textarea'), null);
+    assert.match(view.container.textContent, /76학점/);
+  } finally { await view.unmount(); }
+});
