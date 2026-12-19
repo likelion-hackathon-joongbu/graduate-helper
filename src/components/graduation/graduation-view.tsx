@@ -47,7 +47,7 @@ export function GraduationView({
         Supabase 연결 설정이 없어 사용자별 현황을 불러오거나 저장할 수 없습니다. 환경변수를 설정한 뒤 다시 시도해주세요.
       </Card>}
       {snapshotStatus === "error" && <Card role="alert" className="border-amber-200 bg-amber-50 p-5 text-sm leading-6 text-amber-900">
-        저장된 졸업 현황을 불러오지 못했습니다. 연결 상태를 확인한 뒤 다시 시도해주세요. 예시 수치는 표시하지 않습니다.
+        저장된 졸업 현황을 불러오지 못했습니다. 연결 상태를 확인한 뒤 다시 시도해주세요.
       </Card>}
       {snapshotStatus === "ready" && !snapshot && <Card className="border-[#dce9de] bg-[#f4faf5] p-5">
         <h2 className="font-bold text-[#203127]">처음 현황을 등록해주세요</h2>
@@ -56,7 +56,7 @@ export function GraduationView({
 
       {snapshotStatus === "ready" && (!snapshot || importOpen) && <GraduationTableImport revision={current.revision} saveAction={persist} onCancel={snapshot ? () => setImportOpen(false) : undefined} />}
       {snapshot && <SchoolSnapshotView snapshot={snapshot} revision={current.revision} evaluation={evaluateSchoolSnapshot(snapshot)} saveAction={persist} />}
-      <p className="text-xs text-[#718078]">최종 졸업사정 결과는 학교에서 확인해주세요.</p>
+      {!snapshot && <p className="text-xs text-[#718078]">최종 졸업사정 결과는 학교에서 확인해주세요.</p>}
     </div>
   );
 }

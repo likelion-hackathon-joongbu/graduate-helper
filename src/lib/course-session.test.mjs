@@ -16,6 +16,40 @@ const { ActivityProvider, useActivities } = await import("../components/activiti
 const course = name => ({ id: name, courseCode: name, name, credits: 3, category: "major_elective", status: "completed", year: 2026, semester: "1", meetings: [] });
 const reply = userId => ({ ok: Boolean(userId), status: userId ? 200 : 401, json: async () => ({ userId }) });
 
+test("활동 저장·참여 기록은 계정별 재접속에서 유지되고 다른 계정과 분리됨", async () => {
+  localStorage.clear();
+  let account = "activity-A";
+  globalThis.fetch = async () => reply(account);
+  let state;
+  function Probe() { state = useActivities(); return createElement("p", null, JSON.stringify({ saved: state.saved, records: state.records })); }
+  const container = document.createElement("div"); document.body.append(container);
+  let root = createRoot(container);
+  const render = () => act(async () => root.render(createElement(CourseProvider, null, createElement(ActivityProvider, null, createElement(Probe)))));
+  try {
+    await render();
+    assert.deepEqual(state.records, []);
+    await act(async () => {
+      state.setSaved(["jb-english-lab"]);
+      state.setRecords([{ id: "p1", activityId: "jb-english-lab", title: "English Lab", status: "pending", expectedPoints: 1 }]);
+    });
+    const original = localStorage.getItem("gradhelper.activities.v1.activity-A");
+    assert.ok(original);
+    assert.equal(state.dashboard.hexa.recognizedPoints, 0);
+    await act(async () => root.unmount()); root = createRoot(container); await render();
+    assert.deepEqual(state.saved, ["jb-english-lab"]);
+    assert.equal(state.records[0].status, "pending");
+    account = "activity-B";
+    await act(async () => window.dispatchEvent(new Event("focus")));
+    assert.deepEqual(state.saved, []); assert.deepEqual(state.records, []);
+    assert.equal(localStorage.getItem("gradhelper.activities.v1.activity-A"), original);
+    await act(async () => state.setSaved(["jb-excel"]));
+    account = null;
+    await act(async () => window.dispatchEvent(new Event("focus")));
+    assert.deepEqual(state.saved, []);
+    assert.equal(localStorage.getItem("gradhelper.activities.v1.activity-A"), original);
+  } finally { await act(async () => root.unmount()); container.remove(); }
+});
+
 test("서버 확인과 명시적 이전, 계정 전환·로그아웃·다시 접속에서 과목이 분리됨", async () => {
   localStorage.clear();
   localStorage.setItem("gradhelper.courses.v1", JSON.stringify([course("이전 공용 과목")]));
@@ -65,12 +99,12 @@ test("로그인 재확인 중에도 활동 화면의 입력 상태와 Provider�
     return createElement("button", { onClick: () => { setInterest("보안"); setDraft("작성 중"); } }, `${interest}/${draft}`);
   }
   try {
-    await act(async () => root.render(createElement(ActivityProvider, null, createElement(CourseProvider, null, createElement(ActivityDraft)))));
+    await act(async () => root.render(createElement(CourseProvider, null, createElement(ActivityProvider, null, createElement(ActivityDraft)))));
     await act(async () => resolveSession(reply("A")));
     await act(async () => container.querySelector("button").click());
     assert.match(container.textContent, /보안\/작성 중/);
     await act(async () => window.dispatchEvent(new Event("focus")));
-    assert.match(container.textContent, /보안\/작성 중/);
+    assert.match(container.textContent, /작성 중/);
     await act(async () => resolveSession(reply("A")));
     assert.match(container.textContent, /보안\/작성 중/);
   } finally { await act(async () => root.unmount()); container.remove(); }

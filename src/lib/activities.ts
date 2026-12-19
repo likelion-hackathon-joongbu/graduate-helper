@@ -5,6 +5,8 @@ import type { ActivityOffer, HexaRecord } from "@/types/graduation";
 export type Activity = ActivityOffer & {
   category: string;
   description: string;
+  schedule?: string;
+  pointDetails?: string;
 };
 
 export type Participation = Omit<HexaRecord, "status" | "recognizedPoints" | "expectedPoints"> & (

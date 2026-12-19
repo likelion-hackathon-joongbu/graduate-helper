@@ -87,6 +87,7 @@ for (const [format, html, text] of [["HTML", schoolHtml, "이 텍스트 대신 H
       const viewSaveAction = async () => success;
       graduation = mount();
       await graduation.render(createElement(GraduationView, { initialSnapshot: saved, snapshotStatus: "ready", saveAction: viewSaveAction }));
+      assert.equal(graduation.container.textContent.split("최종 졸업사정 결과는 학교에서 확인해주세요.").length - 1, 1);
       assert.match(graduation.container.textContent, /75학점/);
       assert.match(graduation.container.textContent, /2과목/);
       assert.match(graduation.container.textContent, /교양 최소학점/);
@@ -116,9 +117,9 @@ for (const [format, html, text] of [["HTML", schoolHtml, "이 텍스트 대신 H
       assert.match(manual.textContent, /9학점/);
       assert.match(school.textContent, /60학점/, "학교 표와 입력 과목은 합산하지 않음");
       assert.equal(localStorage.getItem("gradhelper.graduation.school-table.v1"), legacyValue);
-      assert.match(home.container.textContent, /연결된 활동 데이터가 없습니다/);
-      assert.match(home.container.textContent, /연결된 일정이 없습니다/);
-      assert.match(home.container.textContent, /연결된 할 일이 없습니다/);
+      assert.match(home.container.textContent, /추천할 활동이 없습니다/);
+      assert.match(home.container.textContent, /등록한 수업 시간이 없습니다/);
+      assert.match(home.container.textContent, /English for Global Citizens IV/);
       assert.equal(networkCalls, 0, "the clipboard contents are not sent over fetch");
     } finally {
       await importer.unmount();
@@ -129,30 +130,24 @@ for (const [format, html, text] of [["HTML", schoolHtml, "이 텍스트 대신 H
   });
 }
 
-test("기존 localStorage 현황을 가져오지 않고 최초 등록 안내를 표시하며 예시 수치는 /demo에만 남음", async () => {
+test("기존 공용 현황을 가져오지 않고 최초 등록 안내를 표시하며 임의 수치를 표시하지 않음", async () => {
   localStorage.setItem("gradhelper.graduation.school-table.v1", "legacy account data");
   const saveAction = async () => success;
   const graduation = mount();
   const home = mount();
-  const demo = mount();
   try {
     await graduation.render(createElement(GraduationView, { initialSnapshot: null, snapshotStatus: "ready", saveAction }));
     await home.render(withCourses(createElement(DashboardView, { snapshot: null, snapshotStatus: "ready" })));
-    await demo.render(withCourses(createElement(DashboardView, { demoEntry: true })));
     assert.match(graduation.container.textContent, /처음 현황을 등록해주세요/);
     assert.doesNotMatch(graduation.container.textContent, /정보보호학전공|33학점|120점/);
     assert.match(home.container.textContent, /졸업 현황을 먼저 등록해주세요/);
     assert.match(home.container.textContent, /등록 후 표시됩니다/);
-    assert.match(home.container.textContent, /연결된 활동 데이터가 없습니다/);
-    assert.match(home.container.textContent, /연결된 일정이 없습니다/);
+    assert.match(home.container.textContent, /추천할 활동이 없습니다/);
+    assert.match(home.container.textContent, /등록한 수업 시간이 없습니다/);
     assert.doesNotMatch(home.container.textContent, /정보보호학전공|33학점|120점|방학 전공 스터디 계획/);
-    assert.match(demo.container.textContent, /예시 데이터/);
-    assert.match(demo.container.textContent, /정보보호학전공/);
-    assert.equal(demo.container.querySelector('[aria-label="내 수강 기록 학점"]'), null);
-    assert.match(demo.container.textContent, /방학 전공 스터디 계획/);
     assert.equal(localStorage.getItem("gradhelper.graduation.school-table.v1"), "legacy account data");
   } finally {
-    await graduation.unmount(); await home.unmount(); await demo.unmount();
+    await graduation.unmount(); await home.unmount();
   }
 });
 
@@ -242,18 +237,18 @@ test("활동 추천 변경은 학교 HEXA와 최초 등록 전 학점에 영향�
     activities = useActivities();
     return createElement(DashboardView, { snapshot });
   }
-  const render = snapshot => home.render(createElement(ActivityProvider, null, withCourses(createElement(ConnectedHome, { snapshot }))));
+  const render = snapshot => home.render(withCourses(createElement(ActivityProvider, null, createElement(ConnectedHome, { snapshot }))));
   try {
     await render(schoolFixture());
     const metrics = () => [...home.container.querySelectorAll("section")].find(section => section.textContent.startsWith("학점 요약"));
     assert.match(metrics().textContent, /HEXA 인정47점/);
     assert.doesNotMatch(metrics().textContent, /HEXA 인정22점|HEXA 인정69점/);
-    assert.match(home.container.textContent, /정보보호 직무 멘토링/);
+    assert.match(home.container.textContent, /English Lab/);
     await act(async () => {
-      activities.setSaved(["security-career"]);
-      activities.setRecords([{ id: "test", activityId: "test", title: "test", status: "recognized", recognizedPoints: 100 }]);
+      activities.setSaved(["jb-english-lab"]);
+      activities.setRecords([{ id: "test", activityId: "jb-excel", title: "엑셀 기초와 활용", status: "recognized", recognizedPoints: 100 }]);
     });
-    assert.doesNotMatch(home.container.textContent, /정보보호 직무 멘토링/);
+    assert.doesNotMatch(home.container.textContent, /English Lab/);
     assert.match(metrics().textContent, /HEXA 인정47점/);
     await render(null);
     assert.match(home.container.textContent, /졸업 현황을 먼저 등록해주세요/);

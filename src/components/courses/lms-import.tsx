@@ -99,8 +99,7 @@ export function LmsImport() {
         <li>Canvas와 GradHelper 탭을 새로고침하고 Canvas에 로그인한 뒤 ‘LMS 과목 불러오기’를 누릅니다.</li>
       </ol>
     </details>
-    <p className="text-xs leading-5 text-[#718078]">과목명·코드·학기와 강의계획서의 학점·이수구분·수업 요일·교시·담당교수·수업 개요를 가져옵니다. 비밀번호를 입력받지 않으며 과제와 성적은 별도 조회하지 않습니다. <a href="https://ccanvas.joongbu.ac.kr/" target="_blank" rel="noreferrer" className="font-bold text-[#176b45] underline">Canvas 열기 ↗</a></p>
-    <p className="text-xs leading-5 text-[#718078]">개발용 확장 프로그램은 로컬 3000번 포트에서만 작동합니다. 가져온 정보는 강의계획서와 비교해 주세요. 이수 상태·인정 여부를 확인하고 수정해야 학점에 집계됩니다.</p>
+    <p className="text-xs leading-5 text-[#718078]">이수 상태·인정 여부를 확인하고 수정해야 학점에 집계됩니다. <a href="https://ccanvas.joongbu.ac.kr/" target="_blank" rel="noreferrer" className="font-bold text-[#176b45] underline">Canvas 열기 ↗</a></p>
     {error && <p role="alert" className="text-sm text-rose-700">{error}</p>}
     {message && <p role="status" className="text-sm text-[#176b45]">{message}</p>}
     {imported && imported.length > 0 && <div className="grid gap-4 border-t border-[#e8ede9] pt-4">

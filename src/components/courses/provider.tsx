@@ -4,7 +4,7 @@ import { createContext, useContext, useEffect, useLayoutEffect, useMemo, useRef,
 import type { Course } from "@/lib/courses";
 import { courseKey, hasLegacyCourses, importLegacyCourses, readCourses } from "@/lib/course-storage";
 
-type CourseContext = { editorKey: string; courses: Course[]; ready: boolean; error: string; hasLegacy: boolean; importLegacy: () => number | null; save: (courses: Course[]) => boolean; update: (transform: (courses: Course[]) => Course[]) => boolean };
+type CourseContext = { userId: string | null; editorKey: string; courses: Course[]; ready: boolean; error: string; hasLegacy: boolean; importLegacy: () => number | null; save: (courses: Course[]) => boolean; update: (transform: (courses: Course[]) => Course[]) => boolean };
 const Context = createContext<CourseContext | null>(null);
 const empty = { courses: [] as Course[], ready: false, error: "", hasLegacy: false };
 const invalid = { courses: [] as Course[], ready: false, error: "저장된 과목을 읽지 못했습니다. 브라우저 저장소를 확인해 주세요.", hasLegacy: false };
@@ -71,7 +71,7 @@ function UserCourses({ userId, editorKey, sessionError, children }: { userId: st
     } catch { setError("기존 기록을 가져오지 못했습니다. 원본은 그대로 보관됩니다. 브라우저 저장소와 데이터 형식을 확인해 주세요."); return null; }
   }
   const error = errorState.userId === userId ? errorState.message : "";
-  return <Context.Provider value={{ editorKey, courses, ready, error: error || loadError || sessionError, save, update, hasLegacy: hasLegacy && importedFor !== userId, importLegacy }}>{children}</Context.Provider>;
+  return <Context.Provider value={{ userId, editorKey, courses, ready, error: error || loadError || sessionError, save, update, hasLegacy: hasLegacy && importedFor !== userId, importLegacy }}>{children}</Context.Provider>;
 }
 
 export function CourseProvider({ children }: { children: ReactNode }) {
@@ -115,4 +115,8 @@ export function useCourses() {
   const context = useContext(Context);
   if (!context) throw new Error("CourseProvider missing");
   return context;
+}
+
+export function useCourseAccountId() {
+  return useContext(Context)?.userId ?? null;
 }
