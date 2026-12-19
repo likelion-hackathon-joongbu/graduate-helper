@@ -1,8 +1,8 @@
 export type CreditAreaExample = {
   id: string;
   label: string;
-  earnedCredits: number;
-  plannedCredits: number;
+  earnedCredits: number | null;
+  plannedCredits: number | null;
   note: string;
 };
 
@@ -23,19 +23,19 @@ export type DashboardItemExample = {
 
 /** Dashboard display contract. Replace the example provider when team APIs are ready. */
 export type DashboardData = {
-  isExample: true;
+  isExample: boolean;
   student: {
-    major: string;
-    admissionYear: number;
+    major: string | null;
+    admissionYear: number | null;
   };
   credits: {
-    earned: number;
-    withPlan: number;
+    earned: number | null;
+    withPlan: number | null;
   };
   creditAreas: CreditAreaExample[];
   hexa: {
-    recognizedPoints: number;
-    pendingPoints: number;
+    recognizedPoints: number | null;
+    pendingPoints: number | null;
   };
   recommendations: ActivityRecommendationExample[];
   upcoming: DashboardItemExample[];
