@@ -13,6 +13,7 @@ import {
 export type CurrentSchoolSnapshot = {
   status: SnapshotLoadStatus;
   snapshot: SchoolSnapshot | null;
+  revision: number | null;
   userId: string | null;
 };
 
@@ -31,7 +32,7 @@ function createRepository(supabase: Awaited<ReturnType<typeof createSupabaseServ
         error,
       };
     },
-    async saveForUser(userId, snapshot, expectedRevision) {
+    async saveForUser(userId, snapshot, expectedRevision, operation) {
       const { personalRequirements, ...schoolSnapshot } = snapshot;
       const values = {
         user_id: userId,
@@ -45,9 +46,10 @@ function createRepository(supabase: Awaited<ReturnType<typeof createSupabaseServ
         return { error: error?.code === "23505" ? null : error, conflict: error?.code === "23505" };
       }
 
-      // Compare the revision read before validation so another tab cannot silently overwrite it.
+      // Compare the revision rendered in the submitting tab, including sequential stale saves.
       const { data, error } = await supabase.from("graduation_snapshots")
-        .update({ ...values, revision: expectedRevision + 1 })
+        .update({ ...(operation === "replace_school" ? { snapshot: values.snapshot } : { personal_requirements: values.personal_requirements }),
+          revision: expectedRevision + 1, updated_at: values.updated_at })
         .eq("user_id", userId)
         .eq("revision", expectedRevision)
         .select("user_id")
@@ -61,15 +63,15 @@ function createRepository(supabase: Awaited<ReturnType<typeof createSupabaseServ
 }
 
 export async function loadCurrentSchoolSnapshot(): Promise<CurrentSchoolSnapshot> {
-  if (!isSupabaseConfigured()) return { status: "unavailable", snapshot: null, userId: null };
+  if (!isSupabaseConfigured()) return { status: "unavailable", snapshot: null, revision: null, userId: null };
 
   const supabase = await createSupabaseServerClient();
   const { data: { user }, error } = await supabase.auth.getUser();
-  if (error || !user) return { status: "unauthenticated", snapshot: null, userId: null };
+  if (error || !user) return { status: "unauthenticated", snapshot: null, revision: null, userId: null };
 
   const result = await loadSchoolSnapshotForUser(user.id, createRepository(supabase));
-  if (!result.ok) return { status: "error", snapshot: null, userId: user.id };
-  return { status: "ready", snapshot: result.snapshot, userId: user.id };
+  if (!result.ok) return { status: "error", snapshot: null, revision: null, userId: user.id };
+  return { status: "ready", snapshot: result.snapshot, revision: result.revision, userId: user.id };
 }
 
 export async function saveCurrentSchoolSnapshot(value: unknown): Promise<SnapshotSaveResult> {
@@ -84,6 +86,8 @@ export async function saveCurrentSchoolSnapshot(value: unknown): Promise<Snapsho
   }
 
   const result = await saveSchoolSnapshotForUser(user.id, value, createRepository(supabase));
-  if (result.ok) return { status: "success", message: "확인한 졸업 현황을 저장했습니다." };
-  return { status: result.reason, message: result.message };
+  if (result.ok) return { status: "success", message: "확인한 졸업 현황을 저장했습니다.", record: { snapshot: result.snapshot, revision: result.revision } };
+  return result.reason === "conflict"
+    ? { status: "conflict", message: result.message, latest: result.latest }
+    : { status: "error", message: result.message };
 }

@@ -7,7 +7,7 @@ import { SectionHeading } from "@/components/ui/section-heading";
 import { SelectInput } from "@/components/ui/field";
 import { certificationOptions } from "@/data/graduation-criteria";
 import type { SnapshotSaveAction } from "@/lib/graduation/snapshot-action-types";
-import { normalizeSchoolSnapshot } from "@/lib/graduation/school-snapshot";
+import { Button } from "@/components/ui/button";
 import type { PersonalRequirements } from "@/types/graduation-table";
 import type { SchoolEvaluation, SchoolResult, SchoolSnapshot } from "@/types/graduation-table";
 
@@ -40,34 +40,40 @@ function itemValue(item: SchoolResult) {
   return `${item.acquired ?? "미표시"} / ${item.required}${item.unit}`;
 }
 
-function PersonalRequirementFields({ snapshot, saveAction }: { snapshot: SchoolSnapshot; saveAction: SnapshotSaveAction }) {
+function PersonalRequirementFields({ snapshot, revision, saveAction }: { snapshot: SchoolSnapshot; revision: number | null; saveAction: SnapshotSaveAction }) {
   const [error, setError] = useState("");
   const [saving, setSaving] = useState(false);
+  const [draft, setDraft] = useState<Partial<PersonalRequirements>>({});
+  const [retryRevision, setRetryRevision] = useState<number | null>(revision);
   const personal = snapshot.personalRequirements ?? { certification: null, thesis: "unknown" };
-  async function update(patch: Partial<PersonalRequirements>) {
+  async function update(patch: Partial<PersonalRequirements>, expectedRevision: number | null) {
+    setDraft(patch);
+    setRetryRevision(expectedRevision);
+    if (expectedRevision === null) { setError("현황을 새로 불러온 뒤 다시 시도해주세요."); return; }
     setSaving(true);
     try {
-      const updated = normalizeSchoolSnapshot({ ...snapshot, personalRequirements: { ...personal, ...patch } });
-      const result = await saveAction(updated);
-      setError(result.status === "success" ? "" : result.message);
-    } catch {
-      setError("저장하지 못했습니다. 다시 선택해주세요.");
-    } finally {
-      setSaving(false);
-    }
+      const result = await saveAction({ operation: "update_personal", expectedRevision, patch });
+      if (result.status === "success") { setError(""); setDraft({}); }
+      else {
+        setError(result.message);
+        if (result.status === "conflict") setRetryRevision(result.latest?.revision ?? null);
+      }
+    } catch { setError("저장하지 못했습니다. 선택한 값은 유지됩니다. 다시 시도해주세요."); }
+    finally { setSaving(false); }
   }
   return <div className="mt-5 grid gap-4 sm:grid-cols-2">
-    <label className="grid gap-2 text-sm font-semibold">취득 자격증<SelectInput disabled={saving} value={personal.certification ?? ""} onChange={event => void update({ certification: event.target.value || null })}><option value="">선택해주세요</option><option value="none">미취득</option>{certificationOptions.map(name => <option key={name} value={name}>{name}</option>)}</SelectInput></label>
-    <label className="grid gap-2 text-sm font-semibold">졸업논문·대체<SelectInput disabled={saving} value={personal.thesis} onChange={event => void update({ thesis: event.target.value as PersonalRequirements["thesis"] })}><option value="unknown">선택해주세요</option><option value="met">충족</option><option value="short">미충족</option></SelectInput></label>
-    {error && <p role="alert" className="text-sm text-amber-900 sm:col-span-2">{error}</p>}
+    <label className="grid gap-2 text-sm font-semibold">취득 자격증<SelectInput disabled={saving || !!error} value={(Object.hasOwn(draft, "certification") ? draft.certification : personal.certification) ?? ""} onChange={event => void update({ certification: event.target.value || null }, revision)}><option value="">선택해주세요</option><option value="none">미취득</option>{certificationOptions.map(name => <option key={name} value={name}>{name}</option>)}</SelectInput></label>
+    <label className="grid gap-2 text-sm font-semibold">졸업논문·대체<SelectInput disabled={saving || !!error} value={draft.thesis ?? personal.thesis} onChange={event => void update({ thesis: event.target.value as PersonalRequirements["thesis"] }, revision)}><option value="unknown">선택해주세요</option><option value="met">충족</option><option value="short">미충족</option></SelectInput></label>
+    {error && <div className="sm:col-span-2"><p role="alert" className="text-sm text-amber-900">{error}</p><div className="mt-3 flex gap-3"><Button type="button" disabled={saving || retryRevision === null} onClick={() => void update(draft, retryRevision)}>최신 현황 확인 후 다시 저장</Button><Button type="button" variant="secondary" disabled={saving} onClick={() => { setDraft({}); setError(""); }}>수정 취소</Button></div></div>}
   </div>;
 }
 
 export function SchoolSnapshotView({
   snapshot,
   evaluation,
+  revision = null,
   saveAction,
-}: { snapshot: SchoolSnapshot; evaluation: SchoolEvaluation; saveAction: SnapshotSaveAction }) {
+}: { snapshot: SchoolSnapshot; evaluation: SchoolEvaluation; revision?: number | null; saveAction: SnapshotSaveAction }) {
   const { summary } = evaluation;
   const total = evaluation.results.find(item => item.id === "total");
   const general = evaluation.results.find(item => item.id === "general-total");
@@ -101,7 +107,7 @@ export function SchoolSnapshotView({
         </Card>;
         if (group.id === "other") return <Card key={group.id} className="p-5 sm:col-span-2">
           <div className="flex items-start justify-between gap-3"><h3 className="font-bold text-[#304036]">{group.label}</h3><Badge tone={status === "met" ? "green" : "amber"}>{schoolStatusLabels[status]}</Badge></div>
-          <PersonalRequirementFields snapshot={snapshot} saveAction={saveAction} />
+          <PersonalRequirementFields snapshot={snapshot} revision={revision} saveAction={saveAction} />
         </Card>;
         return <button key={group.id} type="button" aria-label={`${group.label} 상세 보기`} aria-haspopup="dialog" onClick={() => { setSelected(group.id); dialog.current?.showModal(); }} className="flex flex-col rounded-2xl border border-[#e8ede9] bg-white p-5 text-left shadow-[0_3px_14px_rgba(25,53,35,0.035)] transition hover:border-[#8bac95] hover:shadow-md focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[#176b45]">
           <div className="flex w-full items-start justify-between gap-3"><h3 className="font-bold text-[#304036]">{group.label}</h3><Badge tone={status === "met" ? "green" : "amber"}>{schoolStatusLabels[status]}</Badge></div>

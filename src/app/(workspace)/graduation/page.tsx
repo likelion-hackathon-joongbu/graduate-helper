@@ -9,5 +9,5 @@ export default async function GraduationPage() {
   const result = await loadCurrentSchoolSnapshot();
   if (result.status === "unauthenticated") redirect("/login?next=%2Fgraduation");
 
-  return <GraduationView key={result.userId ?? result.status} initialSnapshot={result.snapshot} snapshotStatus={result.status} saveAction={saveSchoolSnapshotAction} />;
+  return <GraduationView key={result.userId ?? result.status} initialSnapshot={result.snapshot} initialRevision={result.revision} snapshotStatus={result.status} saveAction={saveSchoolSnapshotAction} />;
 }

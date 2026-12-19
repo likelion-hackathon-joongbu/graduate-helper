@@ -20,7 +20,7 @@ const { SchoolSnapshotView } = await import("../../components/graduation/school-
 const { parseSchoolTable } = await import("./table-parser.ts");
 const { evaluateSchoolSnapshot, normalizeSchoolSnapshot } = await import("./school-snapshot.ts");
 
-const success = { status: "success", message: "저장했습니다." };
+const success = { status: "success", message: "저장했습니다.", record: { snapshot: null, revision: 1 } };
 
 async function click(container, text) {
   const button = [...container.querySelectorAll("button")].find(button => button.textContent === text);
@@ -50,7 +50,7 @@ for (const [format, html, text] of [["HTML", schoolHtml, "이 텍스트 대신 H
     localStorage.setItem("gradhelper.graduation.school-table.v1", "legacy shared browser data");
     const legacyValue = localStorage.getItem("gradhelper.graduation.school-table.v1");
     let saved;
-    const saveAction = async value => { saved = value; return success; };
+    const saveAction = async request => { saved = request.snapshot; return { ...success, record: {snapshot:saved,revision:1} }; };
     const importer = mount();
     const originalFetch = globalThis.fetch;
     let networkCalls = 0;
@@ -160,7 +160,7 @@ test("취소·조회일 누락·잘못된 숫자 및 저장 오류는 기존 DB 
 
 test("사용자 제공 학교 표와 자격증·논문 입력이 서버 저장 action에 정규화된 상태로 전달", async () => {
   const calls = [];
-  const saveAction = async snapshot => { calls.push(snapshot); return success; };
+  const saveAction = async request => { calls.push(request.snapshot); return { ...success, record: {snapshot:request.snapshot,revision:1} }; };
   const importer = mount();
   try {
     await importer.render(createElement(GraduationTableImport, { saveAction }));
@@ -181,10 +181,10 @@ test("사용자 제공 학교 표와 자격증·논문 입력이 서버 저장 a
 
   const snapshot = normalizeSchoolSnapshot({ ...parseSchoolTable({ text: providedSchoolMarkdown }), version: 1, observedOn: "2026-12-19" });
   const personalCalls = [];
-  const personalSave = async value => { personalCalls.push(value); return success; };
+  const personalSave = async request => { personalCalls.push(request); return { ...success, record: {snapshot,revision:2} }; };
   const details = mount();
   try {
-    await details.render(createElement(SchoolSnapshotView, { snapshot, evaluation: evaluateSchoolSnapshot(snapshot), saveAction: personalSave }));
+    await details.render(createElement(SchoolSnapshotView, { snapshot, revision: 1, evaluation: evaluateSchoolSnapshot(snapshot), saveAction: personalSave }));
     assert.match(details.container.textContent, /1과목/);
     assert.match(details.container.textContent, /76학점/);
     assert.match(details.container.textContent, /주제군 3 \/ 4개 이수/);
@@ -200,8 +200,84 @@ test("사용자 제공 학교 표와 자격증·논문 입력이 서버 저장 a
     const certificate = labels.find(label => label.textContent.startsWith("취득 자격증")).querySelector("select");
     await setSelect(certificate, "CCNA");
     assert.equal(personalCalls.length, 1);
-    assert.deepEqual(personalCalls[0].personalRequirements, { certification: "CCNA", thesis: "unknown" });
+    assert.deepEqual(personalCalls[0], { operation: "update_personal", expectedRevision: 1, patch: { certification: "CCNA" } });
     assert.equal(details.container.querySelector('[aria-label="JB-HEXA 상세 보기"]'), null);
     assert.doesNotMatch(details.container.textContent, /기준값 미표시|PDF 7/);
   } finally { await details.unmount(); }
+});
+
+const schoolFixture = () => normalizeSchoolSnapshot({ ...parseSchoolTable({ text: providedSchoolMarkdown }), version: 1, observedOn: "2026-12-19" });
+
+test("최초 가져오기 저장 후 접힘·다시 가져오기·취소가 기존 현황과 카드 순서를 유지", async () => {
+  const view = mount(); const snapshot = schoolFixture(); const calls = [];
+  const saveAction = async request => { calls.push(request); return { ...success, record: {snapshot:request.snapshot,revision:1} }; };
+  try {
+    await view.render(createElement(GraduationView,{initialSnapshot:null,initialRevision:null,saveAction}));
+    await paste(view.container,"",providedSchoolMarkdown); await click(view.container,"추출 결과 미리보기");
+    await setInput(view.container.querySelector('#school-observed-on'),'2026-12-19');
+    await click(view.container,"확인 후 내 현황에 반영");
+    assert.equal(calls[0].expectedRevision,null);assert.equal(calls[0].operation,'replace_school');
+    assert.equal(view.container.querySelector('textarea'),null);
+    assert.match(view.container.textContent,/76학점/);
+    const cards=[...view.container.querySelectorAll('[aria-label$="상세 보기"]')].map(x=>x.getAttribute('aria-label'));
+    await click(view.container,'다시 가져오기');
+    await paste(view.container,"",providedSchoolMarkdown);await click(view.container,'추출 결과 미리보기');
+    await click(view.container,'취소');
+    assert.equal(calls.length,1);assert.equal(view.container.querySelector('textarea'),null);
+    assert.deepEqual([...view.container.querySelectorAll('[aria-label$="상세 보기"]')].map(x=>x.getAttribute('aria-label')),cards);
+    assert.match(view.container.textContent,/76학점/);
+    // Server navigation reload uses the same saved record.
+    await view.render(createElement(GraduationView,{initialSnapshot:snapshot,initialRevision:1,saveAction}));
+    assert.equal(view.container.querySelector('textarea'),null);
+  } finally {await view.unmount();}
+});
+
+test("학교 표 충돌은 최신 카드와 자격증을 표시하되 붙여넣기·미리보기 유지 후 명시적 재확인", async()=>{
+  const view=mount();const baseline=schoolFixture();
+  const latest={...baseline,personalRequirements:{certification:'CCNA',thesis:'unknown'}};const calls=[];
+  const saveAction=async request=>{
+    calls.push(request);
+    return calls.length===1 ? {status:'conflict',message:'다른 탭에서 변경됨',latest:{snapshot:latest,revision:2}}
+      : {...success,record:{snapshot:{...request.snapshot,personalRequirements:latest.personalRequirements},revision:3}};
+  };
+  try {
+    await view.render(createElement(GraduationView,{initialSnapshot:baseline,initialRevision:1,saveAction}));
+    await click(view.container,'다시 가져오기');await paste(view.container,'',providedSchoolMarkdown);await click(view.container,'추출 결과 미리보기');
+    await setInput(view.container.querySelector('#school-observed-on'),'2026-12-19');await click(view.container,'확인 후 내 현황에 반영');
+    assert.equal(calls[0].expectedRevision,1);assert.ok(view.container.querySelector('textarea').value);
+    assert.ok(view.container.querySelector('[aria-label="total 취득값"]'));
+    const cert=[...view.container.querySelectorAll('label')].find(x=>x.textContent.startsWith('취득 자격증')).querySelector('select');
+    assert.equal(cert.value,'CCNA');
+    const apply=[...view.container.querySelectorAll('button')].find(x=>x.textContent==='확인 후 내 현황에 반영');assert.equal(apply.disabled,true);
+    await click(view.container,'최신 현황을 확인했습니다');await click(view.container,'확인 후 내 현황에 반영');
+    assert.equal(calls[1].expectedRevision,2);assert.equal(view.container.querySelector('textarea'),null);
+  } finally {await view.unmount();}
+});
+
+test("개인 입력 충돌은 최신 자격증과 미저장 논문 선택을 보존하고 재확인 시 patch만 전송",async()=>{
+  const view=mount();const baseline=schoolFixture();const latest={...baseline,personalRequirements:{certification:'CCNA',thesis:'unknown'}};const calls=[];
+  const saveAction=async request=>{calls.push(request);return calls.length===1
+    ? {status:'conflict',message:'다른 탭에서 변경됨',latest:{snapshot:latest,revision:2}}
+    : {...success,record:{snapshot:{...latest,personalRequirements:{certification:'CCNA',thesis:'met'}},revision:3}};};
+  try {
+    await view.render(createElement(GraduationView,{initialSnapshot:baseline,initialRevision:1,saveAction}));
+    const label=t=>[...view.container.querySelectorAll('label')].find(x=>x.textContent.startsWith(t)).querySelector('select');
+    await setSelect(label('졸업논문'),'met');
+    assert.deepEqual(calls[0],{operation:'update_personal',expectedRevision:1,patch:{thesis:'met'}});
+    assert.equal(label('취득 자격증').value,'CCNA');assert.equal(label('졸업논문').value,'met');
+    assert.match(view.container.textContent,/76학점/);
+    await click(view.container,'최신 현황 확인 후 다시 저장');
+    assert.equal(calls[1].expectedRevision,2);assert.deepEqual(calls[1].patch,{thesis:'met'});
+    assert.equal(label('취득 자격증').value,'CCNA');assert.equal(label('졸업논문').value,'met');
+  }finally{await view.unmount();}
+});
+
+test("개인 입력 저장 실패는 선택값을 보존하고 취소는 저장된 값으로 복귀",async()=>{
+ const view=mount();const snapshot=schoolFixture();
+ try {
+  await view.render(createElement(GraduationView,{initialSnapshot:snapshot,initialRevision:4,saveAction:async()=>({status:'error',message:'DB 오류'})}));
+  const cert=()=>[...view.container.querySelectorAll('label')].find(x=>x.textContent.startsWith('취득 자격증')).querySelector('select');
+  await setSelect(cert(),'CCNA');assert.equal(cert().value,'CCNA');assert.match(view.container.textContent,/DB 오류/);
+  await click(view.container,'수정 취소');assert.equal(cert().value,'');assert.match(view.container.textContent,/76학점/);
+ }finally{await view.unmount();}
 });
