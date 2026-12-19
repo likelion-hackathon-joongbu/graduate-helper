@@ -64,7 +64,17 @@ export function LmsImport() {
   }
 
   return <Card className="grid gap-3 p-5">
-    <div className="flex flex-wrap items-start justify-between gap-3"><div><h2 className="font-bold">LMS 과목 가져오기</h2><p className="mt-1 text-sm text-[#718078]">Chrome 확장 프로그램을 설치하고 Canvas에 로그인한 뒤 불러오세요.</p></div><Button type="button" variant="secondary" disabled={!ready || loading} onClick={fetchCourses}>{loading ? "불러오는 중…" : "LMS 과목 불러오기"}</Button></div>
+    <div className="flex flex-wrap items-start justify-between gap-3"><div><h2 className="font-bold">LMS 과목 가져오기</h2><p className="mt-1 text-sm text-[#718078]">웨일 또는 Chrome에서 확장 프로그램을 설치하고 Canvas에 로그인한 뒤 불러오세요.</p></div><div className="flex flex-wrap gap-2"><a href="/downloads/gradhelper-lms-extension.zip" download className="inline-flex min-h-11 items-center justify-center gap-2 rounded-xl border border-[#dce6df] bg-white px-4 text-sm font-semibold text-[#25372c] transition-colors hover:bg-[#f8faf8]">확장 프로그램 다운로드</a><Button type="button" variant="secondary" disabled={!ready || loading} onClick={fetchCourses}>{loading ? "불러오는 중…" : "LMS 과목 불러오기"}</Button></div></div>
+    <details className="rounded-xl bg-[#f5f8f5] p-4 text-sm leading-6 text-[#54635a]">
+      <summary className="cursor-pointer font-semibold text-[#25372c]">확장 프로그램 설치 방법</summary>
+      <p className="mt-2">스토어 등록 전 개발용 버전입니다. 다운로드 후 아래 순서에 따라 직접 설치해 주세요.</p>
+      <ol className="mt-2 list-inside list-decimal space-y-1">
+        <li>다운로드한 ZIP 파일의 압축을 풉니다.</li>
+        <li>웨일은 주소창에 <code>whale://extensions</code>, Chrome은 <code>chrome://extensions</code>를 입력합니다.</li>
+        <li>개발자 모드를 켜고 ‘압축해제된 확장 프로그램 로드’를 선택한 뒤 압축을 푼 폴더를 선택합니다.</li>
+        <li>Canvas와 GradHelper 탭을 새로고침하고 Canvas에 로그인한 뒤 ‘LMS 과목 불러오기’를 누릅니다.</li>
+      </ol>
+    </details>
     <p className="text-xs leading-5 text-[#718078]">Canvas 과목 목록에서 과목명·코드·학기만 사용합니다. 비밀번호를 입력받지 않으며 과제와 성적은 별도 조회하지 않습니다. <a href="https://ccanvas.joongbu.ac.kr/" target="_blank" rel="noreferrer" className="font-bold text-[#176b45] underline">Canvas 열기 ↗</a></p>
     <p className="text-xs leading-5 text-[#718078]">개발용 확장 프로그램은 로컬 3000번 포트에서만 작동합니다. 가져온 과목은 학사 정보 확인 후 수정에서 학점·이수구분·이수 상태를 입력하고 인정 여부 확인 체크를 해제해야 집계됩니다. 수업 시간도 직접 입력해 주세요.</p>
     {error && <p role="alert" className="text-sm text-rose-700">{error}</p>}
