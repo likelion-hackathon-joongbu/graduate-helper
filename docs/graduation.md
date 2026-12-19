@@ -1,8 +1,10 @@
-# C 졸업요건 · HEXA
+# 졸업요건 · HEXA
+
+로그인 사용자의 졸업관리현황 저장·조회와 표 복사·붙여넣기 흐름은 [표 가져오기 안내](graduation-table-import.md)에 정리했습니다. `/dashboard`와 `/graduation`은 같은 Supabase 현황 행을 사용하며, 새 계정에는 예시 수치 대신 최초 등록 안내를 표시합니다. 예시 대시보드는 `/demo`에서만 표시합니다.
 
 ## 실행 및 재현
 
-A의 Next.js 앱 기반과 공통 레이아웃·UI를 사용합니다. `npm.cmd run dev` 후 `/graduation`에서 인증 없이 더미 현황을 확인합니다. 화면은 고정 더미 데이터를 사용하며 확정 취득·계획 포함을 전환할 수 있습니다. 샘플 시연 조작, 기준 선택, 출처 확인 UI는 제거했습니다. 출처와 공식 기준 데이터는 코드에 보관합니다.
+A의 Next.js 앱 기반과 공통 레이아웃·UI를 사용합니다. `npm.cmd run dev` 후 로그인하고 `/graduation`에서 학교 표를 등록합니다. 저장 전 미리보기와 수정이 가능하며, 확인된 정규화 현황만 사용자 계정에 저장합니다. 판정은 `evaluateSchoolSnapshot`을 사용하고 홈도 같은 결과를 보여줍니다. 공식 출처와 기준은 코드에 보관합니다.
 
 ```sh
 node --test src/lib/graduation/evaluate.test.mjs
@@ -13,7 +15,7 @@ npm.cmd run build
 
 Node.js 22.18 이상에서 내장 TypeScript 타입 제거 기능으로 도메인 테스트를 실행합니다. 기존 앱의 Node 22 이상 실행 요건도 따릅니다.
 
-초기 화면은 133/130학점, 필수과목 1개 부족, 인정 HEXA 22/30점을 표시합니다. 계획 포함에서 인정 대기 8점이 예상 점수에 포함됩니다. 예정 과목·인정 상태 변경과 공식 과목 목록 미확정 처리는 도메인 테스트에서 검증합니다. 실제 값 연결 시 화면의 `student`와 `criteria` provider를 교체합니다.
+기존 `createGraduationExample` fixture는 도메인 판정 회귀 테스트용으로 남아 있으며 로그인 사용자 화면에는 표시하지 않습니다. B의 실제 수강 데이터와 D의 활동·일정 연결 전까지 해당 홈 영역은 빈 상태로 표시합니다. 예정 과목·인정 상태 변경과 공식 과목 목록 미확정 처리는 도메인 테스트에서 검증합니다.
 
 ## 확인한 공식 자료
 
@@ -34,20 +36,18 @@ Node.js 22.18 이상에서 내장 TypeScript 타입 제거 기능으로 도메�
 
 - `src/types/graduation.ts`가 C의 최소 입력·출력 계약입니다. A에는 학점 합계 표시 타입만 있어 B의 원시 과목·D의 인정 기록을 위한 계약을 추가했습니다.
 - `src/data/graduation-criteria.ts`는 공식 규칙·출처·적용 범위와 별도 시연 규칙을 제공합니다. 공식 필수 목록을 받으면 `manual_review` 두 항목을 실제 `required_course` 규칙으로 교체합니다. 데모의 가상 필수과목은 공식 모드에서 사용하지 않습니다.
-- `src/data/graduation-example.ts`는 가상 학생입니다. 공식 기준·실제 학생 기록과 분리돼 있습니다. 국내 일반 신입학 학생을 첫 지원 대상으로 가정했습니다. 다른 적용 범위의 기록은 확인 필요입니다.
+- `src/data/graduation-example.ts`는 도메인 회귀 테스트용 가상 학생입니다. 로그인 사용자 화면에서 사용하지 않습니다.
 - `src/lib/graduation/evaluate.ts`의 `evaluateGraduation(criteria, student, mode)`를 UI와 A 홈이 공용합니다. `summary`에 남은 총학점·필수과목·HEXA가 있습니다. `null`은 확인 필요이며 0으로 표시하지 않습니다. `status`, `issues`, `isExample`, `dataMode`도 함께 표시합니다.
-- A는 `src/lib/graduation/dashboard.ts`의 `createGraduationDashboardData(base, criteria, student)`를 기존 `DashboardData` provider에 연결할 수 있습니다. 추천·일정·할 일은 기존 값을 보존하고 학점·HEXA 필드를 판정 결과에서 생성합니다. 반환값 `graduation.confirmed`와 `graduation.planned`로 부족 요약을 가져옵니다. A 홈 화면과 기존 fixture는 유지했습니다. 하위 영역과 합계 영역은 서로 포함 관계이므로 `creditAreas` 행을 다시 합산하지 않습니다.
+- `/dashboard`와 `/graduation`은 `src/lib/graduation/server.ts`에서 인증된 사용자 현황을 읽습니다. `createSchoolDashboardData`가 학교 표를 다시 합산하지 않고 기존 판정 함수를 사용합니다. 하위 영역과 합계 영역은 서로 포함 관계이므로 `creditAreas` 행을 다시 합산하지 않습니다.
 - B는 `CourseRecord`의 코드·학점·이수구분·주제군·상태를 전달합니다. `equivalenceKey`는 동일/대체 과목에 같은 키로 제공합니다. 재수강·인정 불명확 기록에는 `recognitionUncertain`을 사용합니다. 이수 완료만 확정에 반영하며 수강 중·예정은 계획에 반영합니다. 취소·미취득은 제외합니다. 중복 코드/키/ID가 있으면 해당 기록 모두 집계 보류하고 확인 필요로 표시합니다.
 - D의 공지 `ActivityOffer.advertisedHexaPoints`와 학생 `HexaRecord`는 별도입니다. 저장·신청만으로 인정 기록을 만들지 않습니다. 실제 인정 완료 시 `recognizedPoints`, 대기·예정 시 `expectedPoints`를 전달합니다. 상태 변경은 기존 ID의 기록을 교체합니다. 한 활동에 중복 기록이 있으면 집계를 보류합니다. 반복 참여를 학교에서 별개 인정했다면 활동 참여 회차별 고유 `activityId`를 전달합니다.
 - 별도 요건은 `SeparateRecord.ruleId`를 `certification`/`thesis`에 연결합니다. `recognized`만 충족으로 판정하며 자격증 기록을 논문 기록으로 자동 복사하지 않습니다.
 - 화면은 A의 `/graduation` 준비 화면을 대체하고 `src/components/graduation/graduation-view.tsx`에서 공통 `Card`, `Badge`, `Button`, `SelectInput`, `SectionHeading`을 사용합니다.
 
-## 배포와 환경변수
+## 저장 보안
 
-C의 추가 환경변수·배포 설정은 없습니다. A의 기존 Supabase/Auth 설정을 따릅니다. 실제 학생 기록의 서버 저장과 B·D API는 팀 데이터 모델 합류 후 입력 provider에 연결해야 합니다. 데모 기록은 계정·서버에 저장되지 않습니다. 최종 졸업사정은 학교 확인이 필요하다고 화면에 안내합니다.
+`supabase/migrations/20261219142614_graduation_snapshots.sql`이 계정별 JSONB 현황 행과 RLS 정책을 정의합니다. `snapshot`과 `personal_requirements`는 같은 사용자 행에 분리해 저장합니다. 첫 저장은 INSERT, 후속 저장은 조회한 revision과 일치할 때만 UPDATE하며 성공 시 revision과 `updated_at`을 갱신합니다. 다른 탭이 먼저 저장한 경우 충돌 안내를 표시하고 기존 행을 덮어쓰지 않습니다. Server Action은 세션의 `auth.getUser()`로 사용자 ID를 얻고, 서버 검증 후 본인 행만 저장합니다. 공개 service-role 키나 브라우저 `localStorage`를 사용하지 않습니다. 예전 localStorage 값은 자동 가져오지 않습니다. 최종 졸업사정은 학교 확인이 필요하다고 화면에 안내합니다.
 
-## 이번 통합 검증
+## 검증 범위
 
-2026-12-18 `origin/feat/app-foundation`의 `d939264`를 C 작업 브랜치에 fast-forward로 반영했습니다. 당시 원격 dev/main은 초기 커밋이며 auth-profile 브랜치도 같은 앱 기반 커밋을 가리켰습니다. A의 인증·공통 레이아웃·홈·설정·배포 파일을 유지하고 졸업 체크의 준비 화면을 구현 화면으로 연결했습니다. 기존 C 독립 HTML 데모와 서버는 현재 앱으로 통합했습니다.
-
-판정 회귀 테스트 14개, 앱 타입 검사, ESLint, 프로덕션 빌드를 통과했습니다. Chrome에서 초기 부족 상태, 예정 필수과목 추가 후 계획 136학점과 필수 충족, 확정 전환 후 133학점과 필수 부족 유지, HEXA 인정 완료 후 확정 30점, 공식 모드의 필수 목록 확인 필요를 검증했습니다. 검증 후 새로고침해 초기 샘플로 복원했습니다.
+자동 테스트는 `npm.cmd run test`로 실행하며 졸업 판정, 표 추출, 서버 입력 검증, 계정 분리, 빈 상태, `/demo` 예시 데이터 범위를 검사합니다. 실제 Supabase 테스트 계정이 준비되지 않은 경우 로그인 계정으로 저장·재조회하는 수동 검증은 미검증으로 남깁니다.

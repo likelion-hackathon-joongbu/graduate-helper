@@ -24,3 +24,7 @@ export function useActivities() {
   if (!state) throw new Error("ActivityProvider missing");
   return state;
 }
+
+export function useActivityDashboard() {
+  return useContext(Context)?.dashboard ?? null;
+}
