@@ -66,6 +66,37 @@
       return result;
     } catch { return result; }
   }
+  async function fillFromSyllabusPage(courses) {
+    // Only course IDs from the authenticated student's Canvas response are used.
+    const candidates = courses.filter(course => !course.syllabus.name || !course.syllabus.code || course.syllabus.credits === null ||
+      !course.syllabus.category || !course.syllabus.instructor || !course.syllabus.overview || !course.meetings.length).slice(0, 100);
+    const deadline = Date.now() + 15000;
+    let index = 0;
+    async function worker() {
+      while (index < candidates.length && Date.now() < deadline) {
+        const course = candidates[index++];
+        const controller = new AbortController();
+        const timeout = setTimeout(() => controller.abort(), Math.min(4000, Math.max(1, deadline - Date.now())));
+        try {
+          const url = new URL(`/courses/${course.id}/assignments/syllabus`, location.origin);
+          const response = await fetch(url.href, { credentials: "same-origin", headers: { Accept: "text/html" }, redirect: "error", signal: controller.signal });
+          if (!response.ok || !response.headers.get("content-type")?.includes("text/html")) continue;
+          const length = Number(response.headers.get("content-length") || 0);
+          if (length > 1000000) continue;
+          const page = await response.text();
+          const extra = readSyllabus(page);
+          if (course.syllabus.code && extra.code && course.syllabus.code !== extra.code) continue;
+          for (const key of ["name", "code", "category", "instructor", "overview"]) {
+            if (!course.syllabus[key] && extra[key]) course.syllabus[key] = extra[key];
+          }
+          if (course.syllabus.credits === null && extra.credits !== null) course.syllabus.credits = extra.credits;
+          if (!course.meetings.length && extra.meetings.length) course.meetings = extra.meetings;
+        } catch { /* Keep the course and leave unavailable fields for manual review. */ }
+        finally { clearTimeout(timeout); }
+      }
+    }
+    await Promise.all(Array.from({ length: Math.min(4, candidates.length) }, () => worker()));
+  }
   async function getCourses() {
     let next = new URL("/api/v1/courses?enrollment_state=active&enrollment_type=student&include%5B%5D=term&include%5B%5D=syllabus_body&per_page=100", location.origin);
     const courses = [];
@@ -90,6 +121,8 @@
         courses.push({ id, name: course.name.slice(0, 200), code: typeof course.course_code === "string" ? course.course_code.slice(0, 200) : "",
           termId: /^\d{1,20}$/.test(termId) ? termId : "unknown",
           termName: typeof course.term?.name === "string" ? course.term.name.slice(0, 200) : "학기 정보 없음",
+          termStart: typeof course.term?.start_at === "string" ? course.term.start_at.slice(0, 40) : "",
+          termEnd: typeof course.term?.end_at === "string" ? course.term.end_at.slice(0, 40) : "",
           meetings: syllabus.meetings, syllabus: { name: syllabus.name, code: syllabus.code, credits: syllabus.credits,
             category: syllabus.category, instructor: syllabus.instructor, overview: syllabus.overview } });
       }
@@ -97,6 +130,7 @@
       const found = links.split(",").map(part => part.match(/<([^>]+)>\s*;\s*rel="?next"?/i)).find(Boolean);
       next = found ? new URL(found[1], location.origin) : null;
     }
+    await fillFromSyllabusPage(courses);
     return courses;
   }
   chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {

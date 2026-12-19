@@ -1,7 +1,7 @@
 export type CourseStatus = "completed" | "in_progress" | "planned" | "cancelled" | "failed";
 export type CreditCategory = "general_basic" | "general_core" | "general_elective" | "major_basic" | "major_career" | "major_required" | "major_elective" | "elective";
 export type Semester = "1" | "summer" | "2" | "winter";
-// 교시만 확인된 수업은 실제 시각을 추정하지 않고 start/end를 비워 둔다.
+// 시각으로 표현할 수 없는 교시는 start/end를 비워 둔다.
 export type Meeting = { day: string; start: string; end: string; location: string; periods?: number[] };
 export type SyllabusDetails = { instructor: string; overview: string; categoryLabel: string; courseName?: string; courseCode?: string };
 
@@ -47,8 +47,28 @@ export function summarizeCourses(courses: Course[]) {
   };
 }
 
+export function periodTime(period: number): { start: string; end: string } | null {
+  // 1교시 09:10~10:00, 이후 1시간 간격. 24:00은 해당 요일의 끝이다.
+  if (!Number.isInteger(period) || period < 1 || period > 15) return null;
+  const hour = period + 8;
+  return { start: `${String(hour).padStart(2, "0")}:10`, end: `${String(hour + 1).padStart(2, "0")}:00` };
+}
+
+function intervals(meeting: Meeting): Array<{ start: string; end: string }> {
+  if (meeting.periods?.length) {
+    const periods = meeting.periods.map(periodTime);
+    if (periods.every((value): value is { start: string; end: string } => value !== null)) {
+      const sorted = [...periods].sort((a, b) => a.start.localeCompare(b.start));
+      if ((!meeting.start && !meeting.end) || (meeting.start === sorted[0].start && meeting.end === sorted[sorted.length - 1].end)) return sorted;
+    }
+  }
+  return meeting.start && meeting.end ? [{ start: meeting.start, end: meeting.end }] : [];
+}
+
 export function overlaps(a: Meeting, b: Meeting) {
   if (a.day !== b.day) return false;
-  if (a.periods?.length && b.periods?.length && a.periods.some(period => b.periods!.includes(period))) return true;
-  return Boolean(a.start && a.end && b.start && b.end && a.start < b.end && b.start < a.end);
+  const aTimes = intervals(a);
+  const bTimes = intervals(b);
+  if (aTimes.length && bTimes.length) return aTimes.some(x => bTimes.some(y => x.start < y.end && y.start < x.end));
+  return Boolean(a.periods?.length && b.periods?.length && a.periods.some(period => b.periods!.includes(period)));
 }

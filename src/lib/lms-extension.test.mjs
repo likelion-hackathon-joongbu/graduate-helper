@@ -7,11 +7,12 @@ import { JSDOM } from "jsdom";
 const canvasSource = await readFile(new URL("../../extension/lms/canvas.js", import.meta.url), "utf8");
 const backgroundSource = await readFile(new URL("../../extension/lms/background.js", import.meta.url), "utf8");
 
-function loadCanvas(fetch) {
+function loadCanvas(fetch, pageFetch = async () => new Response("", { status: 404 })) {
   let listener;
   const chrome = { runtime: { id: "extension-id", onMessage: { addListener: callback => { listener = callback; } } } };
   const { document } = new JSDOM("<!doctype html><html><body></body></html>").window;
-  vm.runInNewContext(canvasSource, { chrome, fetch, URL, document, location: { origin: "https://ccanvas.joongbu.ac.kr" } });
+  const fetchByPath = (url, options) => /^\/courses\/\d+\/assignments\/syllabus$/.test(new URL(url).pathname) ? pageFetch(url, options) : fetch(url, options);
+  vm.runInNewContext(canvasSource, { chrome, fetch: fetchByPath, URL, document, AbortController, setTimeout, clearTimeout, location: { origin: "https://ccanvas.joongbu.ac.kr" } });
   return () => new Promise(resolve => listener({ type: "READ_CANVAS_COURSES" }, { id: "extension-id" }, resolve));
 }
 
@@ -19,7 +20,7 @@ test("Canvas 페이지를 끝까지 읽고 요청된 과목 기본 정보만 전
   const requests = [];
   const read = loadCanvas(async (url, options) => {
     requests.push({ url, options });
-    if (requests.length === 1) return new Response(JSON.stringify([{ id: 1, name: "자료구조", course_code: "C1", term: { id: 10, name: "1학기" }, secret: "성적 등 불필요한 정보" }]), { headers: { "Content-Type": "application/json", Link: '<https://ccanvas.joongbu.ac.kr/api/v1/courses?page=2>; rel="next"' } });
+    if (requests.length === 1) return new Response(JSON.stringify([{ id: 1, name: "자료구조", course_code: "C1", term: { id: 10, name: "1학기", start_at: "2026-03-01T00:00:00Z", end_at: "2026-08-31T00:00:00Z" }, secret: "성적 등 불필요한 정보" }]), { headers: { "Content-Type": "application/json", Link: '<https://ccanvas.joongbu.ac.kr/api/v1/courses?page=2>; rel="next"' } });
     return new Response(JSON.stringify([{ id: 2, name: "컴퓨터구조", enrollment_term_id: 11 }]), { headers: { "Content-Type": "application/json" } });
   });
   const result = await read();
@@ -27,8 +28,29 @@ test("Canvas 페이지를 끝까지 읽고 요청된 과목 기본 정보만 전
   assert.equal(requests.length, 2);
   assert(requests.every(r => new URL(r.url).pathname === "/api/v1/courses" && r.options.credentials === "same-origin"));
   assert.equal(result.courses.length, 2);
-  assert.deepEqual(Object.keys(result.courses[0]).sort(), ["code", "id", "meetings", "name", "syllabus", "termId", "termName"]);
+  assert.deepEqual(Object.keys(result.courses[0]).sort(), ["code", "id", "meetings", "name", "syllabus", "termEnd", "termId", "termName", "termStart"]);
+  assert.equal(result.courses[0].termStart, "2026-03-01T00:00:00Z");
   assert.equal(result.courses[1].termName, "학기 정보 없음");
+});
+
+test("API에 계획서 정보가 없으면 로그인된 과목의 수업계획서 페이지에서 읽는다", async () => {
+  const page = `<html><body><table><tr><td>교과목코드</td><td>62139-01</td><td>수업시간</td><td>화(6,7)수(7,8)</td></tr></table></body></html>`;
+  const paths = [];
+  const read = loadCanvas(async () => new Response(JSON.stringify([{ id: 1, name: "보안알고리즘" }, { id: 2, name: "조회 불가" }]), { headers: { "Content-Type": "application/json" } }), async (url, options) => {
+    paths.push(new URL(url).pathname);
+    assert.equal(options.credentials, "same-origin");
+    assert.equal(options.redirect, "error");
+    return new URL(url).pathname.includes("/1/") ? new Response(page, { headers: { "Content-Type": "text/html" } }) : new Response("", { status: 403 });
+  });
+  const result = await read();
+  assert.equal(result.ok, true);
+  assert.deepEqual(paths.sort(), ["/courses/1/assignments/syllabus", "/courses/2/assignments/syllabus"]);
+  assert.equal(result.courses[0].syllabus.code, "62139-01");
+  assert.deepEqual(JSON.parse(JSON.stringify(result.courses[0].meetings)), [
+    { day: "화", start: "", end: "", location: "", periods: [6, 7] },
+    { day: "수", start: "", end: "", location: "", periods: [7, 8] },
+  ]);
+  assert.deepEqual(JSON.parse(JSON.stringify(result.courses[1].meetings)), []);
 });
 
 test("강의계획서의 수업시간만 교시로 읽고 상담시간과 원문은 전달하지 않는다", async () => {

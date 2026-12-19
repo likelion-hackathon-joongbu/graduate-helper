@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { summarizeCourses, overlaps } from "./courses.ts";
+import { summarizeCourses, overlaps, periodTime } from "./courses.ts";
 
 const course = (id, status, extras = {}) => ({ id, courseCode: id, name: id, credits: 3, category: "major_required", year: 2026, semester: "1", meetings: [], status, ...extras });
 
@@ -31,5 +31,10 @@ test("교시로 가져온 수업은 같은 요일의 겹치는 교시만 충돌�
   assert.equal(overlaps(a, { ...a, periods: [2, 3] }), true);
   assert.equal(overlaps(a, { ...a, periods: [3, 4] }), false);
   assert.equal(overlaps(a, { ...a, day: "수" }), false);
-  assert.equal(overlaps(a, { day: "화", start: "09:10", end: "10:00", location: "" }), false);
+  assert.equal(overlaps(a, { day: "화", start: "09:10", end: "10:00", location: "" }), true);
+  assert.equal(overlaps(a, { day: "화", start: "10:00", end: "10:10", location: "" }), false);
+  assert.deepEqual(periodTime(15), { start: "23:10", end: "24:00" });
+  const late = { day: "화", start: "23:10", end: "24:00", location: "", periods: [15] };
+  assert.equal(overlaps(late, { day: "화", start: "23:40", end: "23:50", location: "" }), true);
+  assert.equal(overlaps(late, { day: "수", start: "00:00", end: "00:30", location: "" }), false);
 });
