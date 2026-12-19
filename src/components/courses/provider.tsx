@@ -4,7 +4,7 @@ import { createContext, useContext, useEffect, useMemo, useState, useSyncExterna
 import type { Course } from "@/lib/courses";
 import { courseKey, hasLegacyCourses, importLegacyCourses, readCourses } from "@/lib/course-storage";
 
-type CourseContext = { courses: Course[]; ready: boolean; error: string; hasLegacy: boolean; importLegacy: () => number | null; save: (courses: Course[]) => boolean };
+type CourseContext = { editorKey: string; courses: Course[]; ready: boolean; error: string; hasLegacy: boolean; importLegacy: () => number | null; save: (courses: Course[]) => boolean };
 const Context = createContext<CourseContext | null>(null);
 const empty = { courses: [] as Course[], ready: false, error: "", hasLegacy: false };
 const invalid = { courses: [] as Course[], ready: false, error: "저장된 과목을 읽지 못했습니다. 브라우저 저장소를 확인해 주세요.", hasLegacy: false };
@@ -35,11 +35,12 @@ function makeStore(userId: string | null) {
   };
 }
 
-function UserCourses({ userId, sessionError, children }: { userId: string | null; sessionError: string; children: ReactNode }) {
+function UserCourses({ userId, editorKey, sessionError, children }: { userId: string | null; editorKey: string; sessionError: string; children: ReactNode }) {
   const store = useMemo(() => makeStore(userId), [userId]);
   const { courses, ready, error: loadError, hasLegacy } = useSyncExternalStore(store.subscribe, store.getSnapshot, () => empty);
-  const [error, setError] = useState("");
-  const [importedLegacy, setImportedLegacy] = useState(false);
+  const [errorState, setErrorState] = useState<{ userId: string | null; message: string }>({ userId: null, message: "" });
+  const [importedFor, setImportedFor] = useState<string | null>(null);
+  const setError = (message: string) => setErrorState({ userId, message });
   function save(next: Course[]) {
     if (!userId || !ready) return false;
     try {
@@ -55,16 +56,18 @@ function UserCourses({ userId, sessionError, children }: { userId: string | null
       const count = importLegacyCourses(localStorage, userId);
       window.dispatchEvent(new Event("gradhelper-courses"));
       setError("");
-      setImportedLegacy(true);
+      setImportedFor(userId);
       return count;
     } catch { setError("기존 기록을 가져오지 못했습니다. 원본은 그대로 보관됩니다. 브라우저 저장소와 데이터 형식을 확인해 주세요."); return null; }
   }
-  return <Context.Provider value={{ courses, ready, error: error || loadError || sessionError, save, hasLegacy: hasLegacy && !importedLegacy, importLegacy }}>{children}</Context.Provider>;
+  const error = errorState.userId === userId ? errorState.message : "";
+  return <Context.Provider value={{ editorKey, courses, ready, error: error || loadError || sessionError, save, hasLegacy: hasLegacy && importedFor !== userId, importLegacy }}>{children}</Context.Provider>;
 }
 
 export function CourseProvider({ children }: { children: ReactNode }) {
   const [userId, setUserId] = useState<string | null>(null);
   const [sessionError, setSessionError] = useState("");
+  const [lastVerifiedUser, setLastVerifiedUser] = useState<string | null>(null);
   useEffect(() => {
     let active = true;
     let sequence = 0;
@@ -80,6 +83,7 @@ export function CourseProvider({ children }: { children: ReactNode }) {
           setSessionError(response.status === 401 ? "수강 기록을 사용하려면 로그인해 주세요." : "로그인 상태를 확인하지 못했습니다. 잠시 후 다시 시도해 주세요.");
           return;
         }
+        setLastVerifiedUser(data.userId);
         setUserId(data.userId);
         setSessionError("");
       } catch {
@@ -94,7 +98,7 @@ export function CourseProvider({ children }: { children: ReactNode }) {
     const timer = window.setInterval(() => { if (document.visibilityState !== "hidden") void check(false); }, 10000);
     return () => { active = false; window.clearInterval(timer); window.removeEventListener("focus", refresh); window.removeEventListener("pageshow", refresh); document.removeEventListener("visibilitychange", refresh); };
   }, []);
-  return <UserCourses key={userId ?? "unverified"} userId={userId} sessionError={sessionError}>{children}</UserCourses>;
+  return <UserCourses userId={userId} editorKey={userId ?? lastVerifiedUser ?? "unverified"} sessionError={sessionError}>{children}</UserCourses>;
 }
 
 export function useCourses() {

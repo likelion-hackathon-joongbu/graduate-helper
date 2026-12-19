@@ -6,7 +6,7 @@ import { signInAction, signUpAction } from "@/app/actions/auth";
 import { Button } from "@/components/ui/button";
 import { FieldShell, TextInput } from "@/components/ui/field";
 
-export function AuthForm({ mode, configured }: { mode: "login" | "signup"; configured: boolean }) {
+export function AuthForm({ mode, configured, nextPath }: { mode: "login" | "signup"; configured: boolean; nextPath?: string }) {
   const isLogin = mode === "login";
   const [state, formAction, pending] = useActionState(isLogin ? signInAction : signUpAction, { message: "", error: false });
 
@@ -25,6 +25,7 @@ export function AuthForm({ mode, configured }: { mode: "login" | "signup"; confi
       {!configured ? <div role="status" className="mb-5 rounded-xl border border-[#f0ddb5] bg-[#fff9eb] px-4 py-3 text-xs leading-5 text-[#88631c]">Supabase 연결 전입니다. 인증은 사용할 수 없으며, 실제 로그인 성공을 시뮬레이션하지 않습니다. 설정 없이 화면을 확인하려면 <Link href="/demo" className="font-bold underline underline-offset-2">데모 미리보기</Link>를 이용하세요.</div> : null}
 
       <form action={formAction} className="grid gap-5 rounded-2xl border border-[#e8ede9] bg-white p-5 shadow-[0_6px_24px_rgba(25,53,35,0.04)] sm:p-7">
+        {isLogin && nextPath ? <input type="hidden" name="next" value={nextPath} /> : null}
         <FieldShell label="이메일" id="auth-email">
           <TextInput id="auth-email" type="email" name="email" autoComplete="email" required maxLength={254} placeholder="name@example.com" disabled={!configured || pending} />
         </FieldShell>

@@ -71,6 +71,14 @@ function CourseForm({ initial, onClose }: { initial?: Course; onClose: () => voi
 }
 
 export function CoursesView() {
+  const { editorKey, ready, error } = useCourses();
+  return <>
+    {!ready && <p role="status" className="text-sm text-[#718078]">{error || "로그인과 수강 기록을 확인하는 중입니다."}</p>}
+    <div hidden={!ready}><CoursesViewContent key={editorKey} /></div>
+  </>;
+}
+
+function CoursesViewContent() {
   const { courses, ready, error, save, hasLegacy, importLegacy } = useCourses();
   const [editing, setEditing] = useState<Course | "new" | null>(null);
   const [filter, setFilter] = useState("all");
