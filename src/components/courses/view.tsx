@@ -71,9 +71,11 @@ function CourseForm({ initial, onClose }: { initial?: Course; onClose: () => voi
 }
 
 export function CoursesView() {
-  const { courses, ready, error, save } = useCourses();
+  const { courses, ready, error, save, hasLegacy, importLegacy } = useCourses();
   const [editing, setEditing] = useState<Course | "new" | null>(null);
   const [filter, setFilter] = useState("all");
+  const [ownsLegacy, setOwnsLegacy] = useState(false);
+  const [migrationMessage, setMigrationMessage] = useState("");
   const summary = summarizeCourses(courses);
   const semesterKeys = Array.from(new Set(courses.map(c => `${c.year}|${c.semester}`))).sort().reverse();
   const visible = courses.filter(c => filter === "all" || `${c.year}|${c.semester}` === filter);
@@ -81,10 +83,12 @@ export function CoursesView() {
   const hasOverlap = timetable.some((a, i) => timetable.some((b, j) => i < j && a.course.year === b.course.year && a.course.semester === b.course.semester && overlaps(a.meeting, b.meeting)));
   return <div className="grid gap-6">
     <div className="flex flex-wrap items-start justify-between gap-3"><div><h1 className="text-2xl font-bold">수강 · 시간표</h1><p className="mt-2 text-sm text-[#718078]">과목을 직접 입력하면 학점과 시간표가 갱신됩니다.</p></div><Button disabled={!ready} onClick={() => setEditing("new")}>+ 과목 추가</Button></div>
-    <p className="text-sm text-[#718078]">이 브라우저에만 저장됩니다. 학교 수강 내역과 자동 동기화되지 않으며 다른 기기나 계정에서 볼 수 없습니다.</p>
+    <p className="text-sm text-[#718078]">수강 기록은 이 브라우저에 계정별로 저장되며 다른 기기와 동기화되지 않습니다. 같은 브라우저 저장소에 접근할 수 있는 사람은 기록을 볼 수 있으므로 공용 기기에서는 주의해 주세요.</p>
+    {hasLegacy && <Card className="grid gap-3 p-5"><h2 className="font-bold">기존 공용 수강 기록 가져오기</h2><p className="text-sm text-[#718078]">이 브라우저의 이전 기록은 저장한 계정을 확인할 수 없습니다. 본인 기록일 때만 현재 계정으로 복사해 주세요. 기존 원본은 삭제되지 않습니다.</p><label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={ownsLegacy} onChange={event => setOwnsLegacy(event.target.checked)} />기존 기록이 본인의 기록임을 확인했습니다.</label><div><Button type="button" variant="secondary" disabled={!ready || !ownsLegacy} onClick={() => { const count = importLegacy(); if (count !== null) setMigrationMessage(`기존 기록 ${count}개를 가져왔습니다. 중복 기록은 기존 내용을 유지했습니다.`); }}>확인 후 기존 기록 가져오기</Button></div></Card>}
+    {migrationMessage && <p role="status" className="text-sm text-[#176b45]">{migrationMessage}</p>}
     <LmsImport />
     {error && <p role="alert" className="rounded-xl bg-rose-50 p-3 text-sm text-rose-700">{error}</p>}
-    <div aria-live="polite" className="grid gap-3 sm:grid-cols-3">{[["확정 학점", summary.earned], ["계획 포함 학점", summary.withPlan], ["집계 보류 과목", summary.excluded.length]].map(([label, number]) => <Card key={label} className="p-5"><p className="text-sm text-[#718078]">{label}</p><p className="mt-2 text-2xl font-bold">{number}{label === "집계 보류 과목" ? "개" : "학점"}</p></Card>)}</div>
+    <div aria-live="polite" className="grid gap-3 sm:grid-cols-3">{[["확정 학점", summary.earned], ["계획 포함 학점", summary.withPlan], ["집계 보류 과목", summary.excluded.length]].map(([label, number]) => <Card key={label} className="p-5"><p className="text-sm text-[#718078]">{label}</p><p className="mt-2 text-2xl font-bold">{ready ? `${number}${label === "집계 보류 과목" ? "개" : "학점"}` : "확인 필요"}</p></Card>)}</div>
     <p className="text-xs text-[#718078]">이수 완료는 확정, 수강 중·예정은 계획에 포함합니다. 취소·미취득과 중복 또는 인정 확인이 필요한 기록은 집계하지 않습니다. 학교의 최종 인정 학점과 다를 수 있습니다.</p>
     {editing && <CourseForm key={editing === "new" ? "new" : editing.id} initial={editing === "new" ? undefined : editing} onClose={() => setEditing(null)} />}
     <div className="flex flex-wrap items-end justify-between gap-3"><h2 className="text-lg font-bold">학기별 과목</h2><label className={labelStyle}>학기 선택<SelectInput value={filter} onChange={e => setFilter(e.target.value)}><option value="all">전체 학기</option>{semesterKeys.map(key => { const c = courses.find(course => `${course.year}|${course.semester}` === key)!; return <option key={key} value={key}>{semesterName(c)}</option>; })}</SelectInput></label></div>

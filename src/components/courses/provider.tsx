@@ -1,46 +1,100 @@
 "use client";
 
-import { createContext, useContext, useState, useSyncExternalStore, type ReactNode } from "react";
+import { createContext, useContext, useEffect, useMemo, useState, useSyncExternalStore, type ReactNode } from "react";
 import type { Course } from "@/lib/courses";
+import { courseKey, hasLegacyCourses, importLegacyCourses, readCourses } from "@/lib/course-storage";
 
-const key = "gradhelper.courses.v1";
-type CourseContext = { courses: Course[]; ready: boolean; error: string; save: (courses: Course[]) => boolean };
+type CourseContext = { courses: Course[]; ready: boolean; error: string; hasLegacy: boolean; importLegacy: () => number | null; save: (courses: Course[]) => boolean };
 const Context = createContext<CourseContext | null>(null);
-const serverSnapshot = { courses: [] as Course[], ready: false, error: "" };
-const invalidSnapshot = { courses: [] as Course[], ready: false, error: "저장된 과목을 읽지 못했습니다. 브라우저 저장소를 확인해 주세요." };
-let cachedRaw: string | null | undefined;
-let cachedSnapshot = serverSnapshot;
+const empty = { courses: [] as Course[], ready: false, error: "", hasLegacy: false };
+const invalid = { courses: [] as Course[], ready: false, error: "저장된 과목을 읽지 못했습니다. 브라우저 저장소를 확인해 주세요.", hasLegacy: false };
 
-function getSnapshot() {
-  try {
-    const raw = localStorage.getItem(key);
-    if (raw === cachedRaw) return cachedSnapshot;
-    const parsed: unknown = raw ? JSON.parse(raw) : [];
-    if (!Array.isArray(parsed) || !parsed.every(c => c && typeof c.id === "string" && typeof c.courseCode === "string" && Array.isArray(c.meetings))) throw new Error("invalid storage");
-    cachedRaw = raw;
-    cachedSnapshot = { courses: parsed as Course[], ready: true, error: "" };
-    return cachedSnapshot;
-  } catch { return invalidSnapshot; }
+function makeStore(userId: string | null) {
+  let cachedRaw: string | null | undefined;
+  let cachedLegacy: boolean | undefined;
+  let cached = empty;
+  return {
+    getSnapshot() {
+      if (!userId) return empty;
+      try {
+        const raw = localStorage.getItem(courseKey(userId));
+        const hasLegacy = hasLegacyCourses(localStorage);
+        if (raw === cachedRaw && hasLegacy === cachedLegacy) return cached;
+        const courses = readCourses(localStorage, userId);
+        cachedRaw = raw;
+        cachedLegacy = hasLegacy;
+        cached = { courses, ready: true, error: "", hasLegacy };
+        return cached;
+      } catch { return invalid; }
+    },
+    subscribe(callback: () => void) {
+      window.addEventListener("storage", callback);
+      window.addEventListener("gradhelper-courses", callback);
+      return () => { window.removeEventListener("storage", callback); window.removeEventListener("gradhelper-courses", callback); };
+    },
+  };
 }
 
-function subscribe(callback: () => void) {
-  window.addEventListener("storage", callback);
-  window.addEventListener("gradhelper-courses", callback);
-  return () => { window.removeEventListener("storage", callback); window.removeEventListener("gradhelper-courses", callback); };
-}
-
-export function CourseProvider({ children }: { children: ReactNode }) {
-  const { courses, ready, error: loadError } = useSyncExternalStore(subscribe, getSnapshot, () => serverSnapshot);
+function UserCourses({ userId, sessionError, children }: { userId: string | null; sessionError: string; children: ReactNode }) {
+  const store = useMemo(() => makeStore(userId), [userId]);
+  const { courses, ready, error: loadError, hasLegacy } = useSyncExternalStore(store.subscribe, store.getSnapshot, () => empty);
   const [error, setError] = useState("");
+  const [importedLegacy, setImportedLegacy] = useState(false);
   function save(next: Course[]) {
+    if (!userId || !ready) return false;
     try {
-      localStorage.setItem(key, JSON.stringify(next));
+      localStorage.setItem(courseKey(userId), JSON.stringify(next));
       window.dispatchEvent(new Event("gradhelper-courses"));
       setError("");
       return true;
     } catch { setError("브라우저에 저장하지 못했습니다. 저장 공간과 설정을 확인해 주세요."); return false; }
   }
-  return <Context.Provider value={{ courses, ready, error: error || loadError, save }}>{children}</Context.Provider>;
+  function importLegacy() {
+    if (!userId || !ready) return null;
+    try {
+      const count = importLegacyCourses(localStorage, userId);
+      window.dispatchEvent(new Event("gradhelper-courses"));
+      setError("");
+      setImportedLegacy(true);
+      return count;
+    } catch { setError("기존 기록을 가져오지 못했습니다. 원본은 그대로 보관됩니다. 브라우저 저장소와 데이터 형식을 확인해 주세요."); return null; }
+  }
+  return <Context.Provider value={{ courses, ready, error: error || loadError || sessionError, save, hasLegacy: hasLegacy && !importedLegacy, importLegacy }}>{children}</Context.Provider>;
+}
+
+export function CourseProvider({ children }: { children: ReactNode }) {
+  const [userId, setUserId] = useState<string | null>(null);
+  const [sessionError, setSessionError] = useState("");
+  useEffect(() => {
+    let active = true;
+    let sequence = 0;
+    async function check(block: boolean) {
+      const request = ++sequence;
+      if (block) { setUserId(null); setSessionError(""); }
+      try {
+        const response = await fetch("/api/courses/session", { cache: "no-store" });
+        const data: unknown = await response.json();
+        if (!active || request !== sequence) return;
+        if (!response.ok || !data || typeof data !== "object" || !("userId" in data) || typeof data.userId !== "string" || !data.userId) {
+          setUserId(null);
+          setSessionError(response.status === 401 ? "수강 기록을 사용하려면 로그인해 주세요." : "로그인 상태를 확인하지 못했습니다. 잠시 후 다시 시도해 주세요.");
+          return;
+        }
+        setUserId(data.userId);
+        setSessionError("");
+      } catch {
+        if (active && request === sequence) { setUserId(null); setSessionError("로그인 상태를 확인하지 못했습니다. 네트워크 연결을 확인해 주세요."); }
+      }
+    }
+    const refresh = () => { if (document.visibilityState !== "hidden") void check(true); };
+    void check(true);
+    window.addEventListener("focus", refresh);
+    window.addEventListener("pageshow", refresh);
+    document.addEventListener("visibilitychange", refresh);
+    const timer = window.setInterval(() => { if (document.visibilityState !== "hidden") void check(false); }, 10000);
+    return () => { active = false; window.clearInterval(timer); window.removeEventListener("focus", refresh); window.removeEventListener("pageshow", refresh); document.removeEventListener("visibilitychange", refresh); };
+  }, []);
+  return <UserCourses key={userId ?? "unverified"} userId={userId} sessionError={sessionError}>{children}</UserCourses>;
 }
 
 export function useCourses() {

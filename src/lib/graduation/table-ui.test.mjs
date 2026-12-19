@@ -39,7 +39,10 @@ for (const [format, html, text] of [["HTML", schoolHtml, "이 텍스트 대신 H
     const root = createRoot(container);
     const originalFetch = globalThis.fetch;
     let networkCalls = 0;
-    globalThis.fetch = () => { networkCalls++; throw new Error("Clipboard must stay local"); };
+    globalThis.fetch = url => {
+      if (url === "/api/courses/session") return Promise.resolve({ ok: true, json: async () => ({ userId: "test-user" }) });
+      networkCalls++; throw new Error("Clipboard must stay local");
+    };
     let homeRoot;
     let home;
     try {
@@ -69,7 +72,7 @@ for (const [format, html, text] of [["HTML", schoolHtml, "이 텍스트 대신 H
         { id: "c1", courseCode: "C1", name: "입력 과목", credits: 3, category: "major_elective", status: "completed", year: 2026, semester: "1", meetings: [] },
         { id: "c2", courseCode: "C2", name: "예정 과목", credits: 4, category: "major_elective", status: "planned", year: 2026, semester: "2", meetings: [] },
       ];
-      localStorage.setItem("gradhelper.courses.v1", JSON.stringify(courses));
+      localStorage.setItem("gradhelper.courses.v2.test-user", JSON.stringify(courses));
       home = document.createElement("div"); document.body.append(home);
       homeRoot = createRoot(home);
       await act(async () => homeRoot.render(createElement(CourseProvider, null, createElement(DashboardView))));
@@ -84,7 +87,7 @@ for (const [format, html, text] of [["HTML", schoolHtml, "이 텍스트 대신 H
       assert.match(manual.textContent, /7학점/);
       assert.match(manual.textContent, /서로 합산하지 않습니다/);
       courses[0].credits = 5;
-      await act(async () => { localStorage.setItem("gradhelper.courses.v1", JSON.stringify(courses)); window.dispatchEvent(new Event("gradhelper-courses")); });
+      await act(async () => { localStorage.setItem("gradhelper.courses.v2.test-user", JSON.stringify(courses)); window.dispatchEvent(new Event("gradhelper-courses")); });
       assert.match(manual.textContent, /5학점/);
       assert.match(manual.textContent, /9학점/);
       assert.match(school.textContent, /60학점/, "school observation must not add entered courses");
@@ -94,7 +97,7 @@ for (const [format, html, text] of [["HTML", schoolHtml, "이 텍스트 대신 H
       await setInput(container.querySelector('[aria-label="total 취득값"]'), "60");
       await click(container, "확인 후 내 현황에 반영");
       assert.equal(JSON.parse(localStorage.getItem("gradhelper.graduation.school-table.v1")).items.find(item => item.id === "total").acquired, 60);
-      assert.equal(JSON.parse(localStorage.getItem("gradhelper.courses.v1"))[0].credits, 5, "school import must preserve course records");
+      assert.equal(JSON.parse(localStorage.getItem("gradhelper.courses.v2.test-user"))[0].credits, 5, "school import must preserve course records");
       assert.equal(networkCalls, 0);
     } finally {
       await act(async () => { root.unmount(); homeRoot?.unmount(); });
