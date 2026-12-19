@@ -16,12 +16,18 @@ const { createRoot } = await import("react-dom/client");
 const { GraduationView } = await import("../../components/graduation/graduation-view.tsx");
 const { GraduationTableImport } = await import("../../components/graduation/graduation-table-import.tsx");
 const { DashboardView } = await import("../../components/dashboard/dashboard-view.tsx");
+const { CourseProvider } = await import("../../components/courses/provider.tsx");
 const { ActivityProvider, useActivities } = await import("../../components/activities/provider.tsx");
 const { SchoolSnapshotView } = await import("../../components/graduation/school-snapshot-view.tsx");
 const { parseSchoolTable } = await import("./table-parser.ts");
 const { evaluateSchoolSnapshot, normalizeSchoolSnapshot } = await import("./school-snapshot.ts");
 
 const success = { status: "success", message: "저장했습니다.", record: { snapshot: null, revision: 1 } };
+globalThis.fetch = async url => {
+  if (url === "/api/courses/session") return { ok: true, json: async () => ({ userId: "test-user" }) };
+  throw new Error("Unexpected fetch");
+};
+const withCourses = child => createElement(CourseProvider, null, child);
 
 async function click(container, text) {
   const button = [...container.querySelectorAll("button")].find(button => button.textContent === text);
@@ -55,7 +61,10 @@ for (const [format, html, text] of [["HTML", schoolHtml, "이 텍스트 대신 H
     const importer = mount();
     const originalFetch = globalThis.fetch;
     let networkCalls = 0;
-    globalThis.fetch = () => { networkCalls++; throw new Error("Clipboard must stay local"); };
+    globalThis.fetch = url => {
+      if (url === "/api/courses/session") return Promise.resolve({ ok: true, json: async () => ({ userId: "test-user" }) });
+      networkCalls++; throw new Error("Clipboard must stay local");
+    };
     let graduation;
     let home;
     try {
@@ -85,12 +94,28 @@ for (const [format, html, text] of [["HTML", schoolHtml, "이 텍스트 대신 H
       assert.equal(graduation.container.querySelector('[aria-label="총 이수현황 상세 보기"]'), null);
       assert.match(graduation.container.textContent, /주제군 3 \/ 4개 이수/);
 
+      const courses = [
+        { id: "c1", courseCode: "C1", name: "입력 과목", credits: 3, category: "major_elective", status: "completed", year: 2026, semester: "1", meetings: [] },
+        { id: "c2", courseCode: "C2", name: "예정 과목", credits: 4, category: "major_elective", status: "planned", year: 2026, semester: "2", meetings: [] },
+      ];
+      localStorage.setItem("gradhelper.courses.v2.test-user", JSON.stringify(courses));
       home = mount();
-      await home.render(createElement(DashboardView, { snapshot: saved, snapshotStatus: "ready" }));
+      await home.render(withCourses(createElement(DashboardView, { snapshot: saved, snapshotStatus: "ready" })));
       const summary = home.container.querySelector('[aria-label="학교 현황 졸업요건 요약"]');
       assert.match(summary.textContent, /75학점/);
       assert.match(summary.textContent, /2과목/);
       assert.match(summary.textContent, /0점/);
+      const school = home.container.querySelector('[aria-label="학교 기준 현황"]');
+      const manual = home.container.querySelector('[aria-label="내 수강 기록 학점"]');
+      assert.match(school.textContent, /60학점/);
+      assert.match(manual.textContent, /3학점/);
+      assert.match(manual.textContent, /7학점/);
+      courses[0].credits = 5;
+      await act(async () => { localStorage.setItem("gradhelper.courses.v2.test-user", JSON.stringify(courses)); window.dispatchEvent(new Event("gradhelper-courses")); });
+      assert.match(manual.textContent, /5학점/);
+      assert.match(manual.textContent, /9학점/);
+      assert.match(school.textContent, /60학점/, "학교 표와 입력 과목은 합산하지 않음");
+      assert.equal(localStorage.getItem("gradhelper.graduation.school-table.v1"), legacyValue);
       assert.match(home.container.textContent, /연결된 활동 데이터가 없습니다/);
       assert.match(home.container.textContent, /연결된 일정이 없습니다/);
       assert.match(home.container.textContent, /연결된 할 일이 없습니다/);
@@ -112,8 +137,8 @@ test("기존 localStorage 현황을 가져오지 않고 최초 등록 안내를 
   const demo = mount();
   try {
     await graduation.render(createElement(GraduationView, { initialSnapshot: null, snapshotStatus: "ready", saveAction }));
-    await home.render(createElement(DashboardView, { snapshot: null, snapshotStatus: "ready" }));
-    await demo.render(createElement(DashboardView, { demoEntry: true }));
+    await home.render(withCourses(createElement(DashboardView, { snapshot: null, snapshotStatus: "ready" })));
+    await demo.render(withCourses(createElement(DashboardView, { demoEntry: true })));
     assert.match(graduation.container.textContent, /처음 현황을 등록해주세요/);
     assert.doesNotMatch(graduation.container.textContent, /정보보호학전공|33학점|120점/);
     assert.match(home.container.textContent, /졸업 현황을 먼저 등록해주세요/);
@@ -123,6 +148,7 @@ test("기존 localStorage 현황을 가져오지 않고 최초 등록 안내를 
     assert.doesNotMatch(home.container.textContent, /정보보호학전공|33학점|120점|방학 전공 스터디 계획/);
     assert.match(demo.container.textContent, /예시 데이터/);
     assert.match(demo.container.textContent, /정보보호학전공/);
+    assert.equal(demo.container.querySelector('[aria-label="내 수강 기록 학점"]'), null);
     assert.match(demo.container.textContent, /방학 전공 스터디 계획/);
     assert.equal(localStorage.getItem("gradhelper.graduation.school-table.v1"), "legacy account data");
   } finally {
@@ -216,7 +242,7 @@ test("활동 추천 변경은 학교 HEXA와 최초 등록 전 학점에 영향�
     activities = useActivities();
     return createElement(DashboardView, { snapshot });
   }
-  const render = snapshot => home.render(createElement(ActivityProvider, null, createElement(ConnectedHome, { snapshot })));
+  const render = snapshot => home.render(createElement(ActivityProvider, null, withCourses(createElement(ConnectedHome, { snapshot }))));
   try {
     await render(schoolFixture());
     const metrics = () => [...home.container.querySelectorAll("section")].find(section => section.textContent.startsWith("학점 요약"));

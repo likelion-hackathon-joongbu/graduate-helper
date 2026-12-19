@@ -1,0 +1,27 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { summarizeCourses, overlaps } from "./courses.ts";
+
+const course = (id, status, extras = {}) => ({ id, courseCode: id, name: id, credits: 3, category: "major_required", year: 2026, semester: "1", meetings: [], status, ...extras });
+
+test("이수 상태 변경과 학점 수정은 확정·계획 합계에 반영된다", () => {
+  const records = [course("A", "completed"), course("B", "in_progress", { credits: 2 }), course("C", "planned"), course("D", "failed"), course("E", "cancelled")];
+  assert.deepEqual([summarizeCourses(records).earned, summarizeCourses(records).withPlan], [3, 8]);
+  records[1] = { ...records[1], status: "completed", credits: 4 };
+  assert.deepEqual([summarizeCourses(records).earned, summarizeCourses(records).withPlan], [7, 10]);
+});
+
+test("중복과 인정 불확실 기록을 집계에서 보류한다", () => {
+  const records = [course("A", "completed"), course("B", "planned", { courseCode: "A" }), course("C", "completed", { recognitionUncertain: true }), course("D", "completed", { equivalenceKey: "same" }), course("E", "completed", { equivalenceKey: "same" })];
+  const summary = summarizeCourses(records);
+  assert.equal(summary.earned, 3);
+  assert.equal(summary.withPlan, 0);
+  assert.equal(summary.excluded.length, 5);
+});
+
+test("시간표는 같은 요일에 실제로 겹치는 시간만 충돌로 판단한다", () => {
+  const a = { day: "월", start: "09:00", end: "10:00", location: "" };
+  assert.equal(overlaps(a, { ...a, start: "09:30", end: "10:30" }), true);
+  assert.equal(overlaps(a, { ...a, start: "10:00", end: "11:00" }), false);
+  assert.equal(overlaps(a, { ...a, day: "화" }), false);
+});

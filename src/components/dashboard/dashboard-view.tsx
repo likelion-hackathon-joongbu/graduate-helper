@@ -1,6 +1,8 @@
 "use client";
 
 import Link from "next/link";
+import { useCourses } from "@/components/courses/provider";
+import { summarizeCourses } from "@/lib/courses";
 import { useActivityDashboard } from "@/components/activities/provider";
 import { dashboardExample } from "@/data/dashboard-example";
 import { emptyDashboardData } from "@/data/dashboard-empty";
@@ -29,6 +31,8 @@ export function DashboardView({
   snapshot = null,
   snapshotStatus = "ready",
 }: { demoEntry?: boolean; snapshot?: SchoolSnapshot | null; snapshotStatus?: SnapshotLoadStatus }) {
+  const { courses, ready, error: courseError } = useCourses();
+  const credits = summarizeCourses(courses);
   const activityDashboard = useActivityDashboard();
   const visibleSnapshot = demoEntry ? null : snapshot;
   const schoolData = visibleSnapshot ? createSchoolDashboardData(emptyDashboardData, visibleSnapshot) : null;
@@ -61,7 +65,7 @@ export function DashboardView({
         <MetricCard title="부족한 HEXA" value={schoolData.graduation.summary.hexaRemaining} unit="점" detail="인정 대기 점수 제외" icon="spark" />
       </section>}
 
-      <section>
+      <section aria-label="학교 기준 현황">
         <SectionHeading title="학점 요약" description={demoEntry ? "취득 학점과 계획을 포함한 예시 집계입니다." : visibleSnapshot ? "학교 조회 시점의 확정 취득입니다." : "학교 졸업 현황을 등록하면 표시됩니다."} />
         <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
           <MetricCard title="취득 학점" value={data.credits.earned} unit="학점" detail={demoEntry ? "예시 데이터 · 공식 기준 아님" : visibleSnapshot ? "학교 표의 총 취득학점" : "등록 후 표시됩니다."} icon="book" />
@@ -70,6 +74,19 @@ export function DashboardView({
           <MetricCard title="HEXA 대기" value={data.hexa.pendingPoints} unit="점" detail={demoEntry ? "인정 대기 예시 점수 · 실제 반영 전" : visibleSnapshot ? "표에 없으면 확인 필요" : "등록 후 표시됩니다."} icon="spark" tone="amber" />
         </div>
       </section>
+
+      {!demoEntry && <section aria-label="내 수강 기록 학점">
+        <SectionHeading title="내 수강 기록" description="직접 입력하거나 LMS에서 가져온 과목 기준입니다. 학교 표와 중복될 수 있어 서로 합산하지 않습니다." action={<Link href="/courses" className="text-xs font-bold text-[#176b45]">과목 관리 <span aria-hidden="true">→</span></Link>} />
+        <div className="grid gap-4 sm:grid-cols-3">
+          <MetricCard title="입력한 과목 중 이수 완료" value={ready ? credits.earned : null} unit="학점" detail={courseError || (ready ? "입력한 이수 완료 과목 기준" : "과목 기록 불러오는 중")} icon="book" />
+          <MetricCard title="입력한 과목의 계획 포함" value={ready ? credits.withPlan : null} unit="학점" detail="이수 완료·수강 중·예정 과목 기준" icon="target" />
+          <MetricCard title="확인 필요한 과목" value={ready ? credits.excluded.length : null} unit="과목" detail="중복 또는 인정 확인 전까지 집계 보류" icon="spark" tone="amber" />
+        </div>
+        <Card className="mt-4 overflow-hidden">
+          <div className="grid grid-cols-3 gap-3 border-b border-[#edf0ed] bg-[#fafbfa] px-5 py-3 text-xs font-semibold text-[#8a958d]"><span>입력한 이수 구분</span><span>이수 완료</span><span>계획 포함</span></div>
+          {credits.areas.map(area => <div key={area.id} className="grid grid-cols-3 gap-3 border-b border-[#edf0ed] px-5 py-3 text-sm last:border-0"><span className="font-semibold">{area.label}</span><span>{ready ? `${area.earnedCredits}학점` : "확인 필요"}</span><span>{ready ? `${area.withPlan}학점` : "확인 필요"}</span></div>)}
+        </Card>
+      </section>}
 
       <div className="grid gap-7 xl:grid-cols-[1.2fr_0.8fr]">
         <section>

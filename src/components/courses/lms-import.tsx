@@ -1,0 +1,84 @@
+"use client";
+
+import { useState } from "react";
+import { Button } from "@/components/ui/button";
+import { Card } from "@/components/ui/card";
+import { SelectInput, TextInput } from "@/components/ui/field";
+import { semesters, type Semester } from "@/lib/courses";
+import { prepareLmsCourses, readCanvasCourses, type CanvasCourse } from "@/lib/lms-import";
+import { useCourses } from "./provider";
+
+type ExtensionResult = { ok?: boolean; error?: string; courses?: unknown };
+
+function requestCanvasCourses(): Promise<ExtensionResult> {
+  return new Promise((resolve, reject) => {
+    const requestId = crypto.randomUUID();
+    const timeout = window.setTimeout(() => { window.removeEventListener("message", receive); reject(new Error("확장 프로그램의 응답이 없습니다. 확장 프로그램을 설치하고 이 화면을 새로고침해 주세요.")); }, 30000);
+    function receive(event: MessageEvent) {
+      if (event.source !== window || event.origin !== window.location.origin || event.data?.source !== "gradhelper-extension" ||
+          event.data?.type !== "CANVAS_COURSES_RESULT" || event.data?.requestId !== requestId) return;
+      window.clearTimeout(timeout);
+      window.removeEventListener("message", receive);
+      resolve(event.data.result ?? {});
+    }
+    window.addEventListener("message", receive);
+    window.postMessage({ source: "gradhelper-page", type: "GET_CANVAS_COURSES", requestId }, window.location.origin);
+  });
+}
+
+export function LmsImport() {
+  const { courses, ready, save } = useCourses();
+  const [loading, setLoading] = useState(false);
+  const [imported, setImported] = useState<CanvasCourse[] | null>(null);
+  const [termId, setTermId] = useState("");
+  const [year, setYear] = useState("");
+  const [semester, setSemester] = useState<Semester | "">("");
+  const [message, setMessage] = useState("");
+  const [error, setError] = useState("");
+  const termOptions = Array.from(new Map((imported ?? []).map(c => [c.termId, c.termName])).entries());
+  const selected = (imported ?? []).filter(c => c.termId === termId);
+
+  async function fetchCourses() {
+    setLoading(true); setError(""); setMessage(""); setImported(null); setTermId("");
+    try {
+      const response = await requestCanvasCourses();
+      if (!response.ok) throw new Error(response.error || "Canvas 과목을 불러오지 못했습니다.");
+      const result = readCanvasCourses(response.courses);
+      setImported(result);
+      const terms = new Set(result.map(c => c.termId));
+      if (terms.size === 1) setTermId(result[0].termId);
+      if (!result.length) setMessage("Canvas에서 현재 등록된 학생 과목을 찾지 못했습니다. 비활성 또는 종료된 과목은 제외될 수 있습니다.");
+    } catch (reason) { setError(reason instanceof Error ? reason.message : "과목을 불러오지 못했습니다."); }
+    finally { setLoading(false); }
+  }
+
+  function addCourses() {
+    const parsedYear = Number(year);
+    if (!termId || !semester || !/^\d{4}$/.test(year) || parsedYear < 2000 || parsedYear > 2100) {
+      setError("가져올 Canvas 학기와 기록할 연도·학기를 확인해 주세요."); return;
+    }
+    const added = prepareLmsCourses(courses, selected, parsedYear, semester, () => crypto.randomUUID());
+    if (added.length && !save([...courses, ...added])) { setError("과목을 저장하지 못했습니다. 브라우저 저장 설정을 확인해 주세요."); return; }
+    setMessage(`${added.length}개 과목을 추가했습니다. 이미 가져온 ${selected.length - added.length}개는 기존 내용을 유지했습니다.`);
+    setError(""); setImported(null); setTermId("");
+  }
+
+  return <Card className="grid gap-3 p-5">
+    <div className="flex flex-wrap items-start justify-between gap-3"><div><h2 className="font-bold">LMS 과목 가져오기</h2><p className="mt-1 text-sm text-[#718078]">Chrome 확장 프로그램을 설치하고 Canvas에 로그인한 뒤 불러오세요.</p></div><Button type="button" variant="secondary" disabled={!ready || loading} onClick={fetchCourses}>{loading ? "불러오는 중…" : "LMS 과목 불러오기"}</Button></div>
+    <p className="text-xs leading-5 text-[#718078]">Canvas 과목 목록에서 과목명·코드·학기만 사용합니다. 비밀번호를 입력받지 않으며 과제와 성적은 별도 조회하지 않습니다. <a href="https://ccanvas.joongbu.ac.kr/" target="_blank" rel="noreferrer" className="font-bold text-[#176b45] underline">Canvas 열기 ↗</a></p>
+    <p className="text-xs leading-5 text-[#718078]">개발용 확장 프로그램은 로컬 3000번 포트에서만 작동합니다. 가져온 과목은 학사 정보 확인 후 수정에서 학점·이수구분·이수 상태를 입력하고 인정 여부 확인 체크를 해제해야 집계됩니다. 수업 시간도 직접 입력해 주세요.</p>
+    {error && <p role="alert" className="text-sm text-rose-700">{error}</p>}
+    {message && <p role="status" className="text-sm text-[#176b45]">{message}</p>}
+    {imported && imported.length > 0 && <div className="grid gap-4 border-t border-[#e8ede9] pt-4">
+      <p className="text-sm font-semibold">가져올 학기를 확인해 주세요.</p>
+      <div className="grid gap-3 sm:grid-cols-3">
+        <label className="grid gap-2 text-sm font-semibold">Canvas 학기<SelectInput value={termId} onChange={e => setTermId(e.target.value)}><option value="">학기 선택</option>{termOptions.map(([id, name]) => <option value={id} key={id}>{name}{id === "unknown" ? "" : ` (${id})`}</option>)}</SelectInput></label>
+        <label className="grid gap-2 text-sm font-semibold">기록할 연도<TextInput type="number" min="2000" max="2100" placeholder="예: 2026" value={year} onChange={e => setYear(e.target.value)} /></label>
+        <label className="grid gap-2 text-sm font-semibold">기록할 학기<SelectInput value={semester} onChange={e => setSemester(e.target.value as Semester | "")}><option value="">학기 선택</option>{Object.entries(semesters).map(([key, label]) => <option value={key} key={key}>{label}</option>)}</SelectInput></label>
+      </div>
+      <p className="text-xs text-[#718078]">Canvas 학기가 불분명하면 먼저 학교 LMS에서 확인해 주세요. Canvas 코드는 학사 과목코드와 다를 수 있습니다.</p>
+      {termId && <div className="rounded-xl bg-[#f5f8f5] p-3"><p className="text-sm font-semibold">선택한 학기 {selected.length}개 과목</p><ul className="mt-2 list-inside list-disc text-sm text-[#54635a]">{selected.map(course => <li key={course.id}>{course.name}{course.code ? ` · ${course.code}` : ""}</li>)}</ul></div>}
+      <div><Button type="button" disabled={!termId || !year || !semester} onClick={addCourses}>선택 학기 과목 추가</Button></div>
+    </div>}
+  </Card>;
+}
