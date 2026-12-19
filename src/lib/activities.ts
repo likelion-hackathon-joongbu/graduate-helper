@@ -1,20 +1,13 @@
 import type { DashboardData } from "@/types/dashboard";
 
-export type Activity = {
-  id: string;
-  title: string;
+import type { ActivityOffer, HexaRecord } from "@/types/graduation";
+
+export type Activity = ActivityOffer & {
   category: string;
   description: string;
-  advertisedHexaPoints?: number;
-  source: { title: string; reference: string; asOf: string; verified: boolean };
 };
 
-// Structural match for C's HexaRecord while graduation is on a separate branch.
-export type Participation = {
-  id: string;
-  activityId: string;
-  title: string;
-} & (
+export type Participation = Omit<HexaRecord, "status" | "recognizedPoints" | "expectedPoints"> & (
   | { status: "recognized"; recognizedPoints: number }
   | { status: "planned" | "pending"; expectedPoints: number }
 );
@@ -34,13 +27,19 @@ export function changeRecord(records: Participation[], activity: Activity,
 export function summarize(records: Participation[]) {
   const totals = { recognizedPoints: 0, pendingPoints: 0, plannedPoints: 0, review: false };
   const ids = new Set<string>();
+  const recordIds = new Set<string>();
+  const duplicateRecords = new Set<string>();
   const duplicates = new Set<string>();
   for (const r of records) {
     if (ids.has(r.activityId)) duplicates.add(r.activityId);
     ids.add(r.activityId);
+    if (recordIds.has(r.id)) duplicateRecords.add(r.id);
+    recordIds.add(r.id);
   }
   for (const r of records) {
-    if (duplicates.has(r.activityId)) {
+    const points = r.status === "recognized" ? r.recognizedPoints : r.expectedPoints;
+    if (!r.id || !r.activityId || duplicates.has(r.activityId) || duplicateRecords.has(r.id) ||
+        !Number.isFinite(points) || points < 0) {
       totals.review = true;
       continue;
     }

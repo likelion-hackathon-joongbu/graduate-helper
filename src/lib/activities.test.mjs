@@ -1,3 +1,6 @@
+import { evaluateGraduation } from "./graduation/evaluate.ts";
+import { demoGraduationCriteria } from "../data/graduation-criteria.ts";
+import { createGraduationExample } from "../data/graduation-example.ts";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { changeRecord, summarize, searchActivities, activityDashboard } from "./activities.ts";
@@ -38,4 +41,21 @@ test("search intersects keyword and category", () => {
 test("recommendations prioritize interests and omit saved and recorded offers", () => {
   const { recommendations } = activityDashboard(offers, initialRecords, [offers[0].id], "봉사");
   assert.deepEqual(recommendations.map(r => r.id), ["volunteer", "portfolio", "study"]);
+});
+
+test("activity totals match graduation for changes, duplicates and invalid points", () => {
+  for (const hexa of [
+    initialRecords,
+    changeRecord(initialRecords, offers[0], "planned", 5),
+    changeRecord(initialRecords, offers[5], "recognized", 6),
+    [initialRecords[0], { ...initialRecords[1], id: initialRecords[0].id }],
+    [{ ...initialRecords[0], recognizedPoints: -1 }],
+  ]) {
+    const student = { ...createGraduationExample(), hexa };
+    const result = evaluateGraduation(demoGraduationCriteria, student, "confirmed");
+    const totals = summarize(hexa);
+    assert.deepEqual(result.hexa, {
+      recognized: totals.recognizedPoints, pending: totals.pendingPoints, planned: totals.plannedPoints,
+    });
+  }
 });
