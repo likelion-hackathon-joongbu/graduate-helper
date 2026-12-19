@@ -1,4 +1,8 @@
+"use client";
+
 import Link from "next/link";
+import { useCourses } from "@/components/courses/provider";
+import { summarizeCourses } from "@/lib/courses";
 import { dashboardExample } from "@/data/dashboard-example";
 import { Badge } from "@/components/ui/badge";
 import { Card } from "@/components/ui/card";
@@ -19,7 +23,8 @@ function MetricCard({ title, value, unit, detail, icon, tone = "green" }: { titl
 
 export function DashboardView({ demoEntry = false }: { demoEntry?: boolean }) {
   const data = dashboardExample;
-  const plannedCredits = data.credits.withPlan - data.credits.earned;
+  const { courses, ready } = useCourses();
+  const credits = summarizeCourses(courses);
 
   return (
     <div className="grid gap-7">
@@ -30,16 +35,16 @@ export function DashboardView({ demoEntry = false }: { demoEntry?: boolean }) {
           <div className="mb-5 flex flex-wrap items-center gap-2"><Badge className="bg-white/15 text-white">예시 데이터</Badge><Badge className="bg-[#f6d88a]/20 text-[#ffe7ac]">공식 기준 아님</Badge></div>
           <p className="text-sm font-medium text-[#c4e3ce]">{demoEntry ? "GradHelper 화면 미리보기" : "졸업 준비, 한눈에 살펴보기"}</p>
           <h1 className="mt-2 text-2xl font-extrabold tracking-[-0.04em] sm:text-[32px]">안녕하세요, {data.student.major} {data.student.admissionYear}학번 학생</h1>
-          <p className="mt-3 max-w-2xl text-sm leading-6 text-[#d4e9da]">이 화면의 학점·HEXA 수치와 활동 유형은 UI 검토를 위한 임의 예시입니다. 실제 졸업 기준이나 모집 정보로 해석하지 마세요.</p>
+          <p className="mt-3 max-w-2xl text-sm leading-6 text-[#d4e9da]">학점은 이 브라우저에 입력한 과목을 기준으로 계산합니다. 학생 정보·HEXA·활동·일정은 예시입니다.</p>
           <Link href="/graduation" className="mt-6 inline-flex min-h-10 items-center gap-2 rounded-xl bg-white px-4 text-sm font-bold text-[#155f3d] transition hover:bg-[#eff8f1]">졸업 체크 준비 화면 보기 <Icon name="arrow" size={16} /></Link>
         </div>
       </section>
 
       <section>
-        <SectionHeading title="학점 요약" description="취득 학점과 계획을 포함한 예시 집계입니다." />
+        <SectionHeading title="학점 요약" description="직접 입력한 과목의 학점입니다. 중복과 인정 불확실 기록은 집계 보류합니다." />
         <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-          <MetricCard title="취득 학점" value={data.credits.earned} unit="학점" detail="예시 데이터 · 공식 기준 아님" icon="book" />
-          <MetricCard title="계획 포함" value={data.credits.withPlan} unit="학점" detail={`계획 학점 ${plannedCredits}학점을 단순 합산한 예시`} icon="target" />
+          <MetricCard title="취득 학점" value={credits.earned} unit="학점" detail={ready ? "이수 완료 과목 기준" : "과목 기록 불러오는 중"} icon="book" />
+          <MetricCard title="계획 포함" value={credits.withPlan} unit="학점" detail="이수 완료·수강 중·예정 기준" icon="target" />
           <MetricCard title="HEXA 인정" value={data.hexa.recognizedPoints} unit="점" detail="인정 완료 예시 점수" icon="spark" />
           <MetricCard title="HEXA 대기" value={data.hexa.pendingPoints} unit="점" detail="인정 대기 예시 점수 · 실제 반영 전" icon="spark" tone="amber" />
         </div>
@@ -47,20 +52,19 @@ export function DashboardView({ demoEntry = false }: { demoEntry?: boolean }) {
 
       <div className="grid gap-7 xl:grid-cols-[1.2fr_0.8fr]">
         <section>
-          <SectionHeading title="영역별 이수 현황" description="영역 이름과 수치는 교체 가능한 화면 확인용 예시입니다." action={<Badge tone="gray">판정 없음</Badge>} />
+          <SectionHeading title="영역별 이수 현황" description="직접 입력한 과목의 이수 구분별 합계입니다." action={<Badge tone="gray">판정 없음</Badge>} />
           <Card className="overflow-hidden">
-            <div className="hidden grid-cols-[1.1fr_0.8fr_0.8fr_0.8fr] gap-3 border-b border-[#edf0ed] bg-[#fafbfa] px-5 py-3 text-xs font-semibold text-[#8a958d] sm:grid"><span>영역</span><span>취득</span><span>계획</span><span>포함 합계</span></div>
+            <div className="hidden grid-cols-[1.1fr_0.8fr_0.8fr] gap-3 border-b border-[#edf0ed] bg-[#fafbfa] px-5 py-3 text-xs font-semibold text-[#8a958d] sm:grid"><span>영역</span><span>취득</span><span>계획 포함</span></div>
             <div className="divide-y divide-[#edf0ed]">
-              {data.creditAreas.map((area) => (
-                <div key={area.id} className="grid gap-2 px-5 py-4 sm:grid-cols-[1.1fr_0.8fr_0.8fr_0.8fr] sm:items-center sm:gap-3">
-                  <div><p className="text-sm font-bold text-[#304036]">{area.label}</p><p className="mt-1 text-xs text-[#98a29b] sm:hidden">{area.note}</p></div>
+              {credits.areas.map((area) => (
+                <div key={area.id} className="grid gap-2 px-5 py-4 sm:grid-cols-[1.1fr_0.8fr_0.8fr] sm:items-center sm:gap-3">
+                  <div><p className="text-sm font-bold text-[#304036]">{area.label}</p></div>
                   <p className="text-xs text-[#78857c] sm:text-sm"><span className="sm:hidden">취득 </span>{area.earnedCredits}학점</p>
-                  <p className="text-xs text-[#78857c] sm:text-sm"><span className="sm:hidden">계획 </span>{area.plannedCredits}학점</p>
-                  <p className="text-sm font-bold text-[#176b45]">{area.earnedCredits + area.plannedCredits}학점</p>
+                  <p className="text-sm font-bold text-[#176b45]"><span className="sm:hidden">계획 포함 </span>{area.withPlan}학점</p>
                 </div>
               ))}
             </div>
-            <div className="border-t border-[#edf0ed] px-5 py-3 text-xs leading-5 text-[#8a958d]">공식 이수 영역·필요 학점·졸업 여부를 나타내지 않습니다.</div>
+            <div className="border-t border-[#edf0ed] px-5 py-3 text-xs leading-5 text-[#8a958d]">학교의 공식 인정 학점이나 졸업 여부를 나타내지 않습니다. <Link href="/courses" className="font-bold text-[#176b45]">과목 관리 →</Link></div>
           </Card>
         </section>
 

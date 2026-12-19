@@ -1,0 +1,91 @@
+"use client";
+
+import { useState, type FormEvent } from "react";
+import { Button } from "@/components/ui/button";
+import { Card } from "@/components/ui/card";
+import { TextInput, SelectInput } from "@/components/ui/field";
+import { categories, statuses, semesters, days, topics, summarizeCourses, overlaps, type Course, type CourseStatus, type CreditCategory, type Semester, type Meeting } from "@/lib/courses";
+import { useCourses } from "./provider";
+
+const labelStyle = "grid gap-2 text-sm font-semibold text-[#304036]";
+const emptyMeeting = (): Meeting => ({ day: "월", start: "09:00", end: "10:00", location: "" });
+const semesterName = (course: Course) => `${course.year}년 ${semesters[course.semester]}`;
+
+function CourseForm({ initial, onClose }: { initial?: Course; onClose: () => void }) {
+  const { courses, save } = useCourses();
+  const [meetings, setMeetings] = useState<Meeting[]>(initial?.meetings ?? []);
+  const [category, setCategory] = useState<CreditCategory>(initial?.category ?? "major_elective");
+  const [error, setError] = useState("");
+  function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const form = new FormData(event.currentTarget);
+    const value = (name: string) => String(form.get(name) ?? "").trim();
+    const credits = Number(value("credits"));
+    const year = Number(value("year"));
+    if (!value("courseCode") || !value("name") || !Number.isFinite(credits) || credits < 0 || credits > 30 || !Number.isInteger(year) || year < 2000 || year > 2100) {
+      setError("과목명, 과목코드, 0~30학점 및 2000~2100년을 확인해 주세요."); return;
+    }
+    if (meetings.some(m => !m.start || !m.end || m.start >= m.end)) { setError("수업 종료 시간은 시작 시간보다 늦어야 합니다."); return; }
+    const course: Course = {
+      id: initial?.id ?? crypto.randomUUID(), courseCode: value("courseCode"), name: value("name"), credits, category,
+      year, semester: value("semester") as Semester, status: value("status") as CourseStatus,
+      topicGroup: category === "general_elective" ? value("topicGroup") || undefined : undefined,
+      equivalenceKey: value("equivalenceKey") || undefined,
+      recognitionUncertain: form.get("recognitionUncertain") === "on", meetings,
+    };
+    if (save(initial ? courses.map(c => c.id === initial.id ? course : c) : [...courses, course])) onClose();
+  }
+  function updateMeeting(index: number, field: keyof Meeting, value: string) {
+    setMeetings(meetings.map((m, i) => i === index ? { ...m, [field]: value } : m));
+  }
+  return <Card className="p-5 sm:p-6"><h2 className="mb-4 text-lg font-bold">{initial ? "과목 수정" : "과목 추가"}</h2>
+    <form onSubmit={submit} className="grid gap-4">
+      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+        <label className={labelStyle}>과목명<TextInput name="name" required maxLength={100} defaultValue={initial?.name} /></label>
+        <label className={labelStyle}>과목코드<TextInput name="courseCode" required maxLength={100} defaultValue={initial?.courseCode} /></label>
+        <label className={labelStyle}>학점<TextInput name="credits" type="number" required min="0" max="30" step="0.5" defaultValue={initial?.credits ?? 3} /></label>
+        <label className={labelStyle}>연도<TextInput name="year" type="number" min="2000" max="2100" required defaultValue={initial?.year ?? new Date().getFullYear()} /></label>
+        <label className={labelStyle}>학기<SelectInput name="semester" defaultValue={initial?.semester ?? "1"}>{Object.entries(semesters).map(([v, label]) => <option value={v} key={v}>{label}</option>)}</SelectInput></label>
+        <label className={labelStyle}>이수 상태<SelectInput name="status" defaultValue={initial?.status ?? "planned"}>{Object.entries(statuses).map(([v, label]) => <option value={v} key={v}>{label}</option>)}</SelectInput></label>
+        <label className={labelStyle}>이수 구분<SelectInput value={category} onChange={e => setCategory(e.target.value as CreditCategory)}>{Object.entries(categories).map(([v, label]) => <option value={v} key={v}>{label}</option>)}</SelectInput></label>
+        {category === "general_elective" && <label className={labelStyle}>자유교양 주제군<SelectInput name="topicGroup" defaultValue={initial?.topicGroup ?? ""}><option value="">확인 필요</option>{topics.map(t => <option key={t}>{t}</option>)}</SelectInput></label>}
+        <label className={labelStyle}>동일·대체 과목 키 (선택)<TextInput name="equivalenceKey" defaultValue={initial?.equivalenceKey} placeholder="학교에서 확인한 경우 입력" /></label>
+      </div>
+      <label className="flex items-center gap-2 text-sm"><input type="checkbox" name="recognitionUncertain" defaultChecked={initial?.recognitionUncertain} />재수강·인정 여부 확인 필요 (집계 보류)</label>
+      <fieldset className="grid gap-3"><legend className="mb-2 text-sm font-bold">수업 시간 (선택)</legend>
+        {meetings.map((m, i) => <div key={i} className="grid gap-2 sm:grid-cols-[90px_1fr_1fr_1fr_auto]">
+          <label className={labelStyle}>요일<SelectInput value={m.day} onChange={e => updateMeeting(i, "day", e.target.value)}>{days.map(d => <option key={d}>{d}</option>)}</SelectInput></label>
+          <label className={labelStyle}>시작<TextInput type="time" required value={m.start} onChange={e => updateMeeting(i, "start", e.target.value)} /></label>
+          <label className={labelStyle}>종료<TextInput type="time" required value={m.end} onChange={e => updateMeeting(i, "end", e.target.value)} /></label>
+          <label className={labelStyle}>강의실<TextInput value={m.location} onChange={e => updateMeeting(i, "location", e.target.value)} /></label>
+          <Button type="button" variant="ghost" className="self-end" onClick={() => setMeetings(meetings.filter((_, n) => n !== i))}>시간 삭제</Button>
+        </div>)}
+        <div><Button type="button" variant="secondary" size="sm" onClick={() => setMeetings([...meetings, emptyMeeting()])}>+ 수업 시간 추가</Button></div>
+      </fieldset>
+      {error && <p role="alert" className="text-sm text-rose-700">{error}</p>}
+      <div className="flex gap-2"><Button type="submit">저장</Button><Button type="button" variant="secondary" onClick={onClose}>취소</Button></div>
+    </form>
+  </Card>;
+}
+
+export function CoursesView() {
+  const { courses, ready, error, save } = useCourses();
+  const [editing, setEditing] = useState<Course | "new" | null>(null);
+  const [filter, setFilter] = useState("all");
+  const summary = summarizeCourses(courses);
+  const semesterKeys = Array.from(new Set(courses.map(c => `${c.year}|${c.semester}`))).sort().reverse();
+  const visible = courses.filter(c => filter === "all" || `${c.year}|${c.semester}` === filter);
+  const timetable = visible.filter(c => c.status === "in_progress" || c.status === "planned").flatMap(c => c.meetings.map(m => ({ course: c, meeting: m })));
+  const hasOverlap = timetable.some((a, i) => timetable.some((b, j) => i < j && a.course.year === b.course.year && a.course.semester === b.course.semester && overlaps(a.meeting, b.meeting)));
+  return <div className="grid gap-6">
+    <div className="flex flex-wrap items-start justify-between gap-3"><div><h1 className="text-2xl font-bold">수강 · 시간표</h1><p className="mt-2 text-sm text-[#718078]">과목을 직접 입력하면 학점과 시간표가 갱신됩니다.</p></div><Button disabled={!ready} onClick={() => setEditing("new")}>+ 과목 추가</Button></div>
+    <p className="text-sm text-[#718078]">이 브라우저에만 저장됩니다. 학교 수강 내역과 동기화되지 않으며 다른 기기나 계정에서 볼 수 없습니다.</p>
+    {error && <p role="alert" className="rounded-xl bg-rose-50 p-3 text-sm text-rose-700">{error}</p>}
+    <div aria-live="polite" className="grid gap-3 sm:grid-cols-3">{[["확정 학점", summary.earned], ["계획 포함 학점", summary.withPlan], ["집계 보류 과목", summary.excluded.length]].map(([label, number]) => <Card key={label} className="p-5"><p className="text-sm text-[#718078]">{label}</p><p className="mt-2 text-2xl font-bold">{number}{label === "집계 보류 과목" ? "개" : "학점"}</p></Card>)}</div>
+    <p className="text-xs text-[#718078]">이수 완료는 확정, 수강 중·예정은 계획에 포함합니다. 취소·미취득과 중복 또는 인정 확인이 필요한 기록은 집계하지 않습니다. 학교의 최종 인정 학점과 다를 수 있습니다.</p>
+    {editing && <CourseForm key={editing === "new" ? "new" : editing.id} initial={editing === "new" ? undefined : editing} onClose={() => setEditing(null)} />}
+    <div className="flex flex-wrap items-end justify-between gap-3"><h2 className="text-lg font-bold">학기별 과목</h2><label className={labelStyle}>학기 선택<SelectInput value={filter} onChange={e => setFilter(e.target.value)}><option value="all">전체 학기</option>{semesterKeys.map(key => { const c = courses.find(course => `${course.year}|${course.semester}` === key)!; return <option key={key} value={key}>{semesterName(c)}</option>; })}</SelectInput></label></div>
+    {!visible.length ? <Card className="p-5 text-sm text-[#718078]">표시할 과목이 없습니다. 과목을 추가해 주세요.</Card> : <div className="grid gap-3">{visible.map(c => <Card key={c.id} className="flex flex-wrap items-center justify-between gap-3 p-4"><div><h3 className="font-bold">{c.name} <span className="text-xs text-[#718078]">{c.courseCode}</span></h3><p className="mt-1 text-sm text-[#718078]">{semesterName(c)} · {categories[c.category]} · {c.credits}학점 · {statuses[c.status]}</p>{summary.excluded.includes(c) && <p className="mt-1 text-xs text-amber-700">중복 또는 인정 여부 확인 필요 · 집계 보류</p>}</div><div className="flex gap-2"><Button size="sm" variant="secondary" onClick={() => setEditing(c)}>수정</Button><Button size="sm" variant="ghost" onClick={() => { if (window.confirm(`'${c.name}' 과목을 삭제할까요?`)) save(courses.filter(x => x.id !== c.id)); }}>삭제</Button></div></Card>)}</div>}
+    <section><h2 className="text-lg font-bold">주간 시간표</h2><p className="mt-1 text-sm text-[#718078]">선택한 학기의 수강 중·예정 과목을 요일별로 표시합니다.</p>{hasOverlap && <p role="alert" className="mt-2 text-sm text-amber-700">같은 학기에 겹치는 수업 시간이 있습니다.</p>}<div className="mt-3 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">{days.map(day => <Card key={day} className="p-4"><h3 className="font-bold">{day}요일</h3>{timetable.filter(x => x.meeting.day === day).sort((a,b) => a.meeting.start.localeCompare(b.meeting.start)).map(({course, meeting}, index) => <div key={`${course.id}-${index}`} className="mt-3 rounded-xl bg-[#eaf5ed] p-3 text-sm"><p className="font-bold">{course.name}</p><p>{meeting.start}–{meeting.end} {meeting.location}</p><p className="text-xs text-[#718078]">{semesterName(course)}</p></div>)}{!timetable.some(x => x.meeting.day === day) && <p className="mt-3 text-xs text-[#98a29b]">수업 없음</p>}</Card>)}</div></section>
+  </div>;
+}

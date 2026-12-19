@@ -1,0 +1,48 @@
+export type CourseStatus = "completed" | "in_progress" | "planned" | "cancelled" | "failed";
+export type CreditCategory = "general_basic" | "general_core" | "general_elective" | "major_basic" | "major_career" | "major_required" | "major_elective" | "elective";
+export type Semester = "1" | "summer" | "2" | "winter";
+export type Meeting = { day: string; start: string; end: string; location: string };
+
+// Fields shared with feat/graduation-hexa's CourseRecord; extra fields support the timetable.
+export type Course = {
+  id: string; courseCode: string; name: string; credits: number; category: CreditCategory;
+  topicGroup?: string; status: CourseStatus; equivalenceKey?: string; recognitionUncertain?: boolean;
+  year: number; semester: Semester; meetings: Meeting[];
+};
+
+export const categories: Record<CreditCategory, string> = {
+  general_basic: "기초교양", general_core: "핵심교양", general_elective: "자유교양",
+  major_basic: "전공기초", major_career: "전공기초(진로)", major_required: "전공필수",
+  major_elective: "전공선택", elective: "일반선택",
+};
+export const statuses: Record<CourseStatus, string> = {
+  completed: "이수 완료", in_progress: "수강 중", planned: "수강 예정", cancelled: "취소", failed: "미취득",
+};
+export const semesters: Record<Semester, string> = { "1": "1학기", summer: "여름학기", "2": "2학기", winter: "겨울학기" };
+export const days = ["월", "화", "수", "목", "금", "토", "일"];
+export const topics = ["언어와 문학", "역사와 철학", "사회와 공동체", "생명과 자연", "과학과 기술", "문화와 예술"];
+
+function eligible(courses: Course[], plan: boolean) {
+  const relevant = courses.filter(c => c.status === "completed" || (plan && (c.status === "in_progress" || c.status === "planned")));
+  const duplicates = (value: string, get: (c: Course) => string | undefined) => !!value && relevant.filter(c => get(c) === value).length > 1;
+  return relevant.filter(c => !c.recognitionUncertain && c.id && c.courseCode && Number.isFinite(c.credits) && c.credits >= 0 &&
+    !duplicates(c.id, x => x.id) && !duplicates(c.courseCode, x => x.courseCode) &&
+    !duplicates(c.equivalenceKey ?? "", x => x.equivalenceKey));
+}
+
+export function summarizeCourses(courses: Course[]) {
+  const confirmed = eligible(courses, false);
+  const planned = eligible(courses, true);
+  const sum = (list: Course[]) => list.reduce((total, c) => total + c.credits, 0);
+  return {
+    earned: sum(confirmed), withPlan: sum(planned),
+    excluded: courses.filter(c => ["completed", "in_progress", "planned"].includes(c.status) && !planned.includes(c)),
+    areas: Object.entries(categories).map(([key, label]) => ({ id: key, label,
+      earnedCredits: sum(confirmed.filter(c => c.category === key)),
+      withPlan: sum(planned.filter(c => c.category === key)) })),
+  };
+}
+
+export function overlaps(a: Meeting, b: Meeting) {
+  return a.day === b.day && a.start < b.end && b.start < a.end;
+}
