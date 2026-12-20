@@ -1,6 +1,6 @@
 (() => {
   const origin = window.location.origin;
-  if (!/^http:\/\/(localhost|127\.0\.0\.1):3000$/.test(origin)) return;
+  if (origin !== "https://gradhelper.vercel.app" && !/^http:\/\/(localhost|127\.0\.0\.1):3000$/.test(origin)) return;
   window.addEventListener("message", event => {
     if (window.location.pathname !== "/courses" || event.source !== window || event.origin !== origin || event.data?.source !== "gradhelper-page" ||
         event.data?.type !== "GET_CANVAS_COURSES" || !/^[a-f0-9-]{36}$/.test(event.data?.requestId ?? "")) return;

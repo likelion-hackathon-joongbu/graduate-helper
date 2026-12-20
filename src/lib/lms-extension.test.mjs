@@ -7,6 +7,15 @@ import { JSDOM } from "jsdom";
 const canvasSource = await readFile(new URL("../../extension/lms/canvas.js", import.meta.url), "utf8");
 const backgroundSource = await readFile(new URL("../../extension/lms/background.js", import.meta.url), "utf8");
 const dashboardSource = await readFile(new URL("../../extension/lms/dashboard.js", import.meta.url), "utf8");
+const manifest = JSON.parse(await readFile(new URL("../../extension/lms/manifest.json", import.meta.url), "utf8"));
+const productionOrigin = "https://gradhelper.vercel.app";
+
+test("콘텐츠 스크립트는 기존 로컬 주소와 지정된 운영 도메인에서만 실행된다", () => {
+  assert.deepEqual(manifest.content_scripts.find(script => script.js.includes("dashboard.js")).matches,
+    ["http://localhost/*", "http://127.0.0.1/*", `${productionOrigin}/*`]);
+  assert.deepEqual(manifest.host_permissions, ["https://ccanvas.joongbu.ac.kr/*"]);
+});
+
 
 function loadCanvas(fetch, pageFetch = async () => new Response("", { status: 404 })) {
   let listener;
@@ -114,7 +123,7 @@ test("로그인 만료와 다른 도메인으로 이동하는 페이지는 실�
   assert.equal(calls, 1);
 });
 
-test("확장 프로그램은 로컬 과목 화면에서 온 요청만 Canvas로 전달한다", async () => {
+test("확장 프로그램은 로컬 및 지정된 운영 주소의 요청만 Canvas로 전달한다", async () => {
   let listener;
   let queries = 0;
   const chrome = { runtime: { id: "extension-id", onMessage: { addListener: callback => { listener = callback; } } },
@@ -123,17 +132,22 @@ test("확장 프로그램은 로컬 과목 화면에서 온 요청만 Canvas로 
   const send = (url, frameId = 0) => new Promise(resolve => listener({ type: "GET_CANVAS_COURSES", requestId: "12345678-1234-1234-1234-123456789012" }, { id: "extension-id", tab: { id: 1 }, frameId, url }, resolve));
   assert.equal((await send("https://example.test/courses")).ok, false);
   assert.equal((await send("http://localhost:3001/courses")).ok, false);
+  assert.equal((await send("http://gradhelper.vercel.app/courses")).ok, false);
+  assert.equal((await send("https://gradhelper-preview.vercel.app/courses")).ok, false);
+  assert.equal((await send("https://gradhelper.vercel.app:444/courses")).ok, false);
+  assert.equal((await send(`${productionOrigin}/courses`, 1)).ok, false);
   assert.equal((await send("http://localhost:3000/courses", 1)).ok, false);
   assert.equal(queries, 0);
   assert.equal((await send("http://localhost:3000/courses")).ok, true);
   assert.equal((await send("http://localhost:3000/dashboard")).ok, true);
-  assert.equal(queries, 2);
+  assert.equal((await send(`${productionOrigin}/courses`)).ok, true);
+  assert.equal(queries, 3);
 });
 
 test("홈에서 수강 화면으로 이동한 뒤에만 콘텐츠 스크립트가 요청을 전달한다", () => {
   let receive;
   let sent = 0;
-  const window = { location: { origin: "http://localhost:3000", pathname: "/dashboard" },
+  const window = { location: { origin: productionOrigin, pathname: "/dashboard" },
     addEventListener: (type, listener) => { if (type === "message") receive = listener; }, postMessage: () => {} };
   const chrome = { runtime: { sendMessage: (_message, callback) => { sent++; callback({ ok: true }); } } };
   vm.runInNewContext(dashboardSource, { window, chrome });
