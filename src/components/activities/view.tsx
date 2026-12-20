@@ -12,11 +12,12 @@ import { useActivities } from "./provider";
 import { evaluateSchoolSnapshot } from "@/lib/graduation/school-snapshot";
 import type { SchoolSnapshot } from "@/types/graduation-table";
 import { useCourses } from "@/components/courses/provider";
+import { getArchivedActivities } from "@/lib/activity-storage";
 
 const labels = { none: "기록 없음", planned: "참여 예정", pending: "인정 대기", recognized: "인정 완료" };
 const categories = Array.from(new Set(offers.map(a => a.category)));
 
-function RecordForm({ activity, record }: { activity: Activity; record?: Participation }) {
+function RecordForm({ activity, record }: { activity: Pick<Activity, "id" | "title" | "advertisedHexaPoints">; record?: Participation }) {
   const { setRecords, ready } = useActivities();
   const [status, setStatus] = useState<keyof typeof labels>(record?.status ?? "none");
   return (
@@ -53,6 +54,9 @@ function ActivitiesContent({ snapshot }: { snapshot: SchoolSnapshot | null }) {
   const school = snapshot ? evaluateSchoolSnapshot(snapshot) : null;
   const results = searchActivities(offers, query, interest).filter(a =>
     tab === "전체" || (tab === "관심 저장" ? saved.includes(a.id) : records.some(r => r.activityId === a.id)));
+  const archived = getArchivedActivities(saved, records).filter(activity =>
+    activity.title.toLowerCase().includes(query.trim().toLowerCase()) &&
+    (tab === "전체" || (tab === "관심 저장" ? activity.saved : Boolean(activity.record))));
   return <div className="grid gap-6">
     <section className="rounded-3xl bg-[#155f3d] p-6 text-white sm:p-8">
       <h1 className="text-2xl font-bold">교내 활동</h1>
@@ -95,8 +99,18 @@ function ActivitiesContent({ snapshot }: { snapshot: SchoolSnapshot | null }) {
             </details>
           </Card>;
         })}
-        {!results.length && <Card className="p-6 text-sm">조건에 맞는 활동이 없습니다. <Button variant="ghost" onClick={() => { setQuery(""); setInterest(""); setTab("전체"); }}>전체 보기</Button></Card>}
+        {!results.length && !archived.length && <Card className="p-6 text-sm">조건에 맞는 활동이 없습니다. <Button variant="ghost" onClick={() => { setQuery(""); setInterest(""); setTab("전체"); }}>전체 보기</Button></Card>}
       </div>
     </section>
+    {archived.length > 0 && <section aria-label="이전 활동 기록">
+      <SectionHeading title="이전 활동 기록" />
+      <div className="grid items-start gap-4 lg:grid-cols-2">{archived.map(activity => <Card key={activity.id} className="p-5">
+        <div className="flex items-center justify-between gap-2"><Badge tone="gray">이전 활동</Badge><Button disabled={!ready} size="sm" variant="secondary" aria-pressed={activity.saved} onClick={() => setSaved(previous => activity.saved ? previous.filter(id => id !== activity.id) : [...previous, activity.id])}>{activity.saved ? "저장 취소" : "관심 저장"}</Button></div>
+        <h2 className="mt-3 text-lg font-bold">{activity.title}</h2>
+        <details className="mt-4"><summary className="cursor-pointer text-sm font-semibold text-[#176b45]">{activity.record ? `${labels[activity.record.status]} ${activity.record.status === "recognized" ? activity.record.recognizedPoints : activity.record.expectedPoints}점 · 수정` : "참여 기록 추가"}</summary>
+          <RecordForm key={JSON.stringify(activity.record)} activity={activity} record={activity.record} />
+        </details>
+      </Card>)}</div>
+    </section>}
   </div>;
 }

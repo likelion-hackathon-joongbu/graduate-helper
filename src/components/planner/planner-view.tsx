@@ -34,7 +34,7 @@ export function PlannerView({ snapshot, snapshotStatus }: { snapshot: SchoolSnap
       <div className="grid gap-3 sm:grid-cols-2">{plan.activities.map(activity => {
         const record = activityState.records.find(item => item.activityId === activity.id);
         return <Card key={activity.id} className="p-5"><div className="flex items-center justify-between gap-3"><h3 className="font-bold">{activity.title}</h3><Badge>{record ? { planned: "참여 예정", pending: "인정 대기", recognized: "인정 완료" }[record.status] : "관심 저장"}</Badge></div><p className="mt-2 text-sm text-[#718078]">운영 시기 {activity.schedule}</p><a href={activity.source.url} target="_blank" rel="noreferrer" className="mt-3 inline-flex text-sm font-semibold text-[#176b45]">학교 프로그램 안내 ↗</a></Card>;
-      })}{!plan.activities.length && <Card className="p-5 text-sm text-[#718078]">저장한 활동이나 참여 기록이 없습니다.</Card>}</div>
+      })}{plan.archivedActivities.map(activity => <Card key={activity.id} className="p-5"><div className="flex items-center justify-between gap-3"><h3 className="font-bold">{activity.title}</h3><Badge tone="gray">이전 활동</Badge></div><p className="mt-2 text-sm text-[#718078]">{activity.record ? { planned: "참여 예정", pending: "인정 대기", recognized: "인정 완료" }[activity.record.status] : "관심 저장"}</p><Link href="/activities" className="mt-3 inline-flex text-sm font-semibold text-[#176b45]">내 기록 보기 →</Link></Card>)}{!plan.activities.length && !plan.archivedActivities.length && <Card className="p-5 text-sm text-[#718078]">저장한 활동이나 참여 기록이 없습니다.</Card>}</div>
     </section>
   </div>;
 }

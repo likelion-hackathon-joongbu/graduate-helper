@@ -5,6 +5,7 @@ import { JSDOM } from "jsdom";
 const dom = new JSDOM("<!doctype html><html><body></body></html>", { url: "http://localhost/courses" });
 for (const name of ["window", "document", "HTMLElement", "HTMLInputElement", "Event", "MouseEvent", "StorageEvent"]) globalThis[name] = name === "window" ? dom.window : name === "document" ? dom.window.document : dom.window[name];
 globalThis.localStorage = dom.window.localStorage;
+globalThis.self = dom.window;
 globalThis.FormData = dom.window.FormData;
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
 const { createElement, act, useState } = await import("react");
@@ -12,9 +13,47 @@ const { createRoot } = await import("react-dom/client");
 const { CourseProvider } = await import("../components/courses/provider.tsx");
 const { CoursesView } = await import("../components/courses/view.tsx");
 const { ActivityProvider, useActivities } = await import("../components/activities/provider.tsx");
+const { ActivitiesView } = await import("../components/activities/view.tsx");
+const { PlannerView } = await import("../components/planner/planner-view.tsx");
 
 const course = name => ({ id: name, courseCode: name, name, credits: 3, category: "major_elective", status: "completed", year: 2026, semester: "1", meetings: [] });
 const reply = userId => ({ ok: Boolean(userId), status: userId ? 200 : 401, json: async () => ({ userId }) });
+
+test("이전 활동 기록을 화면에서 수정하고 현재 활동을 저장해도 과거 기록은 재접속·내 계획에서 유지", async () => {
+  localStorage.clear();
+  globalThis.fetch = async () => reply("history-user");
+  const key = "gradhelper.activities.v1.history-user";
+  localStorage.setItem(key, JSON.stringify({ saved: ["retired-program", "saved-only"], interest: "",
+    records: [{ id: "history-1", activityId: "retired-program", title: "종료된 프로그램", status: "pending", expectedPoints: 3 }] }));
+  const container = document.createElement("div"); document.body.append(container);
+  let root = createRoot(container);
+  const render = child => act(async () => root.render(createElement(CourseProvider, null, createElement(ActivityProvider, null, child))));
+  try {
+    await render(createElement(ActivitiesView));
+    assert.doesNotMatch(container.textContent, /활동 기록을 읽지 못했습니다/);
+    const history = container.querySelector('[aria-label="이전 활동 기록"]');
+    assert.match(history.textContent, /종료된 프로그램/);
+    assert.match(history.textContent, /이전 관심 활동 \(saved-only\)/);
+    const currentCard = [...container.querySelectorAll("h2")].find(heading => heading.textContent === "English Lab").parentElement;
+    await act(async () => currentCard.querySelector("button").click());
+    assert.deepEqual(JSON.parse(localStorage.getItem(key)).saved, ["retired-program", "saved-only", "jb-english-lab"]);
+    const detail = history.querySelector("details");
+    await act(async () => detail.querySelector("summary").click());
+    const select = detail.querySelector("select");
+    await act(async () => { select.value = "recognized"; select.dispatchEvent(new Event("change", { bubbles: true })); });
+    detail.querySelector('input[name="points"]').value = "4";
+    await act(async () => detail.querySelector("form").dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })));
+    const saved = JSON.parse(localStorage.getItem(key));
+    assert.equal(saved.records[0].recognizedPoints, 4);
+    assert.equal(saved.records[0].title, "종료된 프로그램");
+    await act(async () => root.unmount()); root = createRoot(container);
+    await render(createElement(PlannerView, { snapshot: null, snapshotStatus: "ready" }));
+    assert.match(container.textContent, /종료된 프로그램/);
+    assert.match(container.textContent, /이전 관심 활동 \(saved-only\)/);
+    assert.match(container.textContent, /인정 완료/);
+    assert.deepEqual(JSON.parse(localStorage.getItem(key)), saved);
+  } finally { await act(async () => root.unmount()); container.remove(); }
+});
 
 test("활동 저장·참여 기록은 계정별 재접속에서 유지되고 다른 계정과 분리됨", async () => {
   localStorage.clear();

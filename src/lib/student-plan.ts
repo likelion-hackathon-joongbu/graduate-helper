@@ -3,6 +3,7 @@ import { summarizeCourses, type Course } from "./courses";
 import type { Participation } from "./activities";
 import { evaluateSchoolSnapshot } from "./graduation/school-snapshot";
 import type { SchoolSnapshot } from "@/types/graduation-table";
+import { getArchivedActivities } from "./activity-storage";
 
 export function createStudentPlan(snapshot: SchoolSnapshot | null, courses: Course[], saved: string[], records: Participation[]) {
   const evaluation = snapshot ? evaluateSchoolSnapshot(snapshot) : null;
@@ -22,5 +23,5 @@ export function createStudentPlan(snapshot: SchoolSnapshot | null, courses: Cour
     detail: `${course.year}년 · ${meeting.location || "강의실 미입력"}${course.status === "unknown" ? " · 이수 상태 확인 필요" : ""}`,
   })));
   const activities = offers.filter(offer => saved.includes(offer.id) || records.some(record => record.activityId === offer.id));
-  return { evaluation, tasks, activeCourses, meetings, activities };
+  return { evaluation, tasks, activeCourses, meetings, activities, archivedActivities: getArchivedActivities(saved, records) };
 }

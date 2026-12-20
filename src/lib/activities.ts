@@ -14,7 +14,7 @@ export type Participation = Omit<HexaRecord, "status" | "recognizedPoints" | "ex
   | { status: "planned" | "pending"; expectedPoints: number }
 );
 
-export function changeRecord(records: Participation[], activity: Activity,
+export function changeRecord(records: Participation[], activity: Pick<Activity, "id" | "title">,
   status: Participation["status"] | "none", points: number): Participation[] {
   const others = records.filter(r => r.activityId !== activity.id);
   if (status === "none") return others;
