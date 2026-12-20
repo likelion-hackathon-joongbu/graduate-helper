@@ -11,7 +11,7 @@ test("가져온 과목은 알 수 없는 학점과 이수구분으로 보류된�
   assert.equal(added[0].name, "자료구조");
   assert.equal(added[0].credits, null);
   assert.equal(added[0].category, null);
-  assert.equal(added[0].status, "unknown");
+  assert.equal(added[0].status, "in_progress");
   assert.equal(summarizeCourses(added).excluded.length, 1);
   assert.equal(summarizeCourses(added).withPlan, 0);
 });
@@ -36,7 +36,7 @@ test("검증된 요일과 수업 시간을 복사하고 이수 학점은 확인 
   const [course] = prepareLmsCourses([], items, 2026, "1", () => "record-1");
   assert.deepEqual(course.meetings, meetings);
   assert.notEqual(course.meetings[0], items[0].meetings[0]);
-  assert.equal(course.status, "unknown");
+  assert.equal(course.status, "in_progress");
   assert.equal(summarizeCourses([course]).withPlan, 0);
 });
 
@@ -82,7 +82,7 @@ test("계획서 학점과 이수구분은 가져오되 이수 여부 확인 전�
   assert.equal(course.credits, 3);
   assert.equal(course.category, "major_required");
   assert.deepEqual(course.syllabusDetails, { instructor: "홍교수", overview: "수업 개요", categoryLabel: "전공필수", courseName: "보안알고리즘", courseCode: "62139-01" });
-  assert.equal(course.status, "unknown");
+  assert.equal(course.status, "in_progress");
   assert.equal(course.recognitionUncertain, true);
   assert.equal(summarizeCourses([course]).withPlan, 0);
 });
@@ -159,4 +159,17 @@ test("알 수 없는 이수구분은 임의 분류하지 않고 원본 표기를
   assert.equal(course.syllabusDetails.categoryLabel, "새로운 이수구분");
   assert.throws(() => readCanvasCourses([{ ...raw[0], syllabus: { ...syllabus, credits: -1 } }]));
   assert.throws(() => readCanvasCourses([{ ...raw[0], syllabus: { ...syllabus, overview: "x".repeat(3001) } }]));
+});
+
+test("다시 가져온 미확인 과목은 수강 중으로 바꾸고 사용자가 정한 이수 상태는 보존", () => {
+  const items = readCanvasCourses(raw);
+  const [course] = prepareLmsCourses([], items, 2026, "1", () => "existing");
+  const legacy = { ...course, status: "unknown" };
+  const updated = mergeLmsCourses([legacy], items, 2026, "1", () => "unused");
+  assert.equal(updated.courses[0].status, "in_progress");
+  assert.equal(updated.added, 0);
+  assert.equal(updated.updated, 1);
+  for (const status of ["completed", "planned", "cancelled", "failed"]) {
+    assert.equal(mergeLmsCourses([{ ...course, status }], items, 2026, "1", () => "unused").courses[0].status, status);
+  }
 });

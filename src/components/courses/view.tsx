@@ -92,17 +92,24 @@ function CoursesViewContent() {
   const [editing, setEditing] = useState<Course | "new" | null>(null);
   const [filter, setFilter] = useState("all");
   const [ownsLegacy, setOwnsLegacy] = useState(false);
-  const [migrationMessage, setMigrationMessage] = useState("");
+  const [showImport, setShowImport] = useState(false);
+  const [importFeedback, setImportFeedback] = useState("");
+  function finishImport(message: string) {
+    setImportFeedback(message);
+    setShowImport(false);
+  }
   const summary = summarizeCourses(courses);
   const semesterKeys = Array.from(new Set(courses.map(c => `${c.year}|${c.semester}`))).sort().reverse();
   const visible = courses.filter(c => filter === "all" || `${c.year}|${c.semester}` === filter);
   const timetable = visible.filter(c => c.status === "in_progress" || c.status === "planned" || (c.status === "unknown" && c.canvasCourseId)).flatMap(c => c.meetings.map(m => ({ course: c, meeting: m })));
   const hasOverlap = timetable.some((a, i) => timetable.some((b, j) => i < j && a.course.year === b.course.year && a.course.semester === b.course.semester && overlaps(a.meeting, b.meeting)));
   return <div className="grid gap-6">
-    <div className="flex flex-wrap items-start justify-between gap-3"><div><h1 className="text-2xl font-bold">수강 · 시간표</h1><p className="mt-2 text-sm text-[#718078]">과목을 직접 입력하면 학점과 시간표가 갱신됩니다.</p></div><Button disabled={!ready} onClick={() => setEditing("new")}>+ 과목 추가</Button></div>
-    {hasLegacy && <Card className="grid gap-3 p-5"><h2 className="font-bold">기존 브라우저 수강 기록 가져오기</h2><p className="text-sm text-[#718078]">이 브라우저에 남은 기록이 본인 기록인지 확인하고 계정에 저장해 주세요.</p><label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={ownsLegacy} onChange={event => setOwnsLegacy(event.target.checked)} />기존 기록이 본인의 기록임을 확인했습니다.</label><div><Button type="button" variant="secondary" disabled={!ready || !ownsLegacy} onClick={async () => { const count = await importLegacy(); if (count !== null) setMigrationMessage(`기존 기록 ${count}개를 가져왔습니다. 중복 기록은 기존 내용을 유지했습니다.`); }}>확인 후 기존 기록 가져오기</Button></div></Card>}
-    {migrationMessage && <p role="status" className="text-sm text-[#176b45]">{migrationMessage}</p>}
-    <LmsImport />
+    <div className="flex flex-wrap items-start justify-between gap-3"><div><h1 className="text-2xl font-bold">수강 · 시간표</h1><p className="mt-2 text-sm text-[#718078]">과목을 직접 입력하면 학점과 시간표가 갱신됩니다.</p></div><div className="flex flex-wrap gap-2"><Button variant="secondary" disabled={!ready} aria-expanded={showImport} aria-controls="courses-import" onClick={() => setShowImport(open => !open)}>과목 가져오기</Button><Button disabled={!ready} onClick={() => setEditing("new")}>+ 과목 추가</Button></div></div>
+    <section id="courses-import" aria-label="과목 가져오기" hidden={!showImport}><div className="grid gap-6">
+    {hasLegacy && <Card className="grid gap-3 p-5"><h2 className="font-bold">기존 브라우저 수강 기록 가져오기</h2><p className="text-sm text-[#718078]">이 브라우저에 남은 기록이 본인 기록인지 확인하고 계정에 저장해 주세요.</p><label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={ownsLegacy} onChange={event => setOwnsLegacy(event.target.checked)} />기존 기록이 본인의 기록임을 확인했습니다.</label><div><Button type="button" variant="secondary" disabled={!ready || !ownsLegacy} onClick={async () => { const count = await importLegacy(); if (count !== null) finishImport(`기존 기록 ${count}개를 가져왔습니다. 중복 기록은 기존 내용을 유지했습니다.`); }}>확인 후 기존 기록 가져오기</Button></div></Card>}
+    <LmsImport onComplete={finishImport} />
+    </div></section>
+    {importFeedback && <p role="status" className="text-sm text-[#176b45]">{importFeedback}</p>}
     {error && <p role="alert" className="rounded-xl bg-rose-50 p-3 text-sm text-rose-700">{error}</p>}
     <div aria-live="polite" className="grid gap-3 sm:grid-cols-3">{[["확정 학점", summary.earned], ["계획 포함 학점", summary.withPlan], ["집계 보류 과목", summary.excluded.length]].map(([label, number]) => <Card key={label} className="p-5"><p className="text-sm text-[#718078]">{label}</p><p className="mt-2 text-2xl font-bold">{ready ? `${number}${label === "집계 보류 과목" ? "개" : "학점"}` : "확인 필요"}</p></Card>)}</div>
     <p className="text-xs text-[#718078]">이수 완료는 확정, 수강 중·예정은 계획에 포함합니다. 취소·미취득과 중복 또는 인정 확인이 필요한 기록은 집계하지 않습니다. 학교의 최종 인정 학점과 다를 수 있습니다.</p>

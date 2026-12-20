@@ -42,6 +42,11 @@ function setSession(session) {
 }
 
 
+async function openImport(container) {
+  const button = [...container.querySelectorAll("button")].find(button => button.textContent === "과목 가져오기");
+  if (button.getAttribute("aria-expanded") === "false") await act(async () => button.click());
+}
+
 test("이전 활동 기록을 화면에서 수정하고 현재 활동을 저장해도 과거 기록은 재접속·내 계획에서 유지", async () => {
   localStorage.clear();
   setSession(async () => reply("history-user"));
@@ -127,8 +132,10 @@ test("서버 확인과 명시적 이전, 계정 전환·로그아웃·다시 접
     await act(async () => resolveSession(reply("A")));
     assert.match(container.textContent, /A 과목/);
     assert.doesNotMatch(container.textContent, /B 과목|이전 공용 과목/);
+    await openImport(container);
     const migrationButton = [...container.querySelectorAll("button")].find(button => button.textContent === "확인 후 기존 기록 가져오기");
     assert.equal(migrationButton.disabled, true);
+    await openImport(container);
     await act(async () => container.querySelector('input[type="checkbox"]').click());
     await act(async () => migrationButton.click());
     assert.match(container.textContent, /이전 공용 과목/);
@@ -211,6 +218,7 @@ test("학기가 불명확한 경우 확인 후 LMS 교시와 학교 시간을 �
   try {
     await act(async () => root.render(createElement(CourseProvider, null, createElement(CoursesView))));
     const click = async text => act(async () => [...container.querySelectorAll("button")].find(button => button.textContent === text).click());
+    await openImport(container);
     await click("LMS 과목 불러오기");
     assert.match(container.textContent, /화요일 1, 2교시/);
     assert.match(container.textContent, /2학점 · 기초교양/);
@@ -254,6 +262,7 @@ test("LMS 최초 등록 경쟁에서 덮어쓰지 않고 최신 기록 확인 �
   const root = createRoot(container);
   try {
     await act(async () => root.render(createElement(CourseProvider, null, createElement(CoursesView))));
+    await openImport(container);
     await act(async () => [...container.querySelectorAll("button")].find(button => button.textContent === "LMS 과목 불러오기").click());
     remote.set("A", { courses: [course("다른 탭 과목")], revision: 1, updatedAt: null });
     await act(async () => window.dispatchEvent(new dom.window.MessageEvent("message", { origin: window.location.origin, source: window,
@@ -287,6 +296,7 @@ test("가져오는 도중 로그인 계정이 바뀌면 이전 요청의 과목�
   const root = createRoot(container);
   try {
     await act(async () => root.render(createElement(CourseProvider, null, createElement(CoursesView))));
+    await openImport(container);
     await act(async () => [...container.querySelectorAll("button")].find(button => button.textContent === "LMS 과목 불러오기").click());
     currentUser = "B";
     await act(async () => window.dispatchEvent(new Event("focus")));
@@ -371,6 +381,7 @@ test("DB 조회 실패를 빈 현황으로 사용하거나 브라우저 기록�
     await act(async () => container.querySelector('input[type="checkbox"]').click());
     await act(async () => [...container.querySelectorAll("button")].find(button => button.textContent === "확인 후 기존 기록 가져오기").click());
     assert.equal(remote.get("A").courses[0].name, "브라우저 전용");
+    assert.equal(container.querySelector("#courses-import").hidden, true);
     assert.ok(localStorage.getItem("gradhelper.courses.v2.A"));
   } finally { await act(async () => root.unmount()); container.remove(); }
 });
@@ -437,15 +448,37 @@ test("LMS 자동 학기 가져오기에서 DB 저장이 실패해도 추출한 �
   const root = createRoot(container);
   try {
     await act(async () => root.render(createElement(CourseProvider, null, createElement(CoursesView))));
+    await openImport(container);
     await act(async () => [...container.querySelectorAll("button")].find(button => button.textContent === "LMS 과목 불러오기").click());
     assert.match(container.textContent, /LMS 재시도 과목/);
     assert.equal(container.querySelector('input[placeholder="예: 2026"]').value, "2026");
     assert.equal(remote.has("A"), false);
+    assert.equal(container.querySelector("#courses-import").hidden, false);
     fail = false;
     await act(async () => [...container.querySelectorAll("button")].find(button => button.textContent === "선택 학기 과목 추가").click());
+    assert.equal(container.querySelector("#courses-import").hidden, true);
     assert.equal(requests, 1);
     assert.equal(remote.get("A").courses[0].semester, "2");
-    assert.equal(remote.get("A").courses[0].status, "unknown");
+    assert.equal(remote.get("A").courses[0].status, "in_progress");
     assert.match(container.textContent, /확정 학점0학점/);
   } finally { await act(async () => root.unmount()); container.remove(); window.postMessage = originalPost; }
+});
+
+test("과목 가져오기는 기본으로 접혀 있고 추가 버튼 옆에서 열고 다시 접을 수 있다", async () => {
+  localStorage.clear(); setSession(async () => reply("A"));
+  const container = document.createElement("div"); document.body.append(container);
+  const root = createRoot(container);
+  try {
+    await act(async () => root.render(createElement(CourseProvider, null, createElement(CoursesView))));
+    const toggle = [...container.querySelectorAll("button")].find(button => button.textContent === "과목 가져오기");
+    const add = [...container.querySelectorAll("button")].find(button => button.textContent === "+ 과목 추가");
+    assert.equal(toggle.parentElement, add.parentElement);
+    assert.equal(toggle.getAttribute("aria-expanded"), "false");
+    assert.equal(container.querySelector("#courses-import").hidden, true);
+    await act(async () => toggle.click());
+    assert.equal(container.querySelector("#courses-import").hidden, false);
+    assert.equal(toggle.getAttribute("aria-expanded"), "true");
+    await act(async () => toggle.click());
+    assert.equal(container.querySelector("#courses-import").hidden, true);
+  } finally { await act(async () => root.unmount()); container.remove(); }
 });

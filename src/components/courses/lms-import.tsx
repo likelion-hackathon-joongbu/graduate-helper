@@ -32,7 +32,7 @@ function requestCanvasCourses(): Promise<ExtensionResult> {
   });
 }
 
-export function LmsImport() {
+export function LmsImport({ onComplete }: { onComplete: (message: string) => void }) {
   const { ready, update } = useCourses();
   const [loading, setLoading] = useState(false);
   const [imported, setImported] = useState<CanvasCourse[] | null>(null);
@@ -54,8 +54,10 @@ export function LmsImport() {
     const missingTime = items.filter(item => !item.meetings.length).length;
     const missingSchoolCode = items.filter(item => !item.syllabus?.code).length;
     const conflicts = report.value.codeConflicts;
-    setMessage(`${report.value.added}개 과목을 추가하고 ${report.value.updated}개 과목을 갱신했습니다.${excludedTerms ? ` 다른 학기 과목 ${excludedTerms}개는 제외했습니다.` : ""}${missingTime ? ` 수업시간을 읽지 못한 과목 ${missingTime}개.` : ""}${missingSchoolCode ? ` 계획서 과목코드를 읽지 못한 과목 ${missingSchoolCode}개.` : ""}${conflicts ? ` 직접 수정한 코드 ${conflicts}개는 유지했습니다.` : ""}`);
+    const message = `${report.value.added}개 과목을 추가하고 ${report.value.updated}개 과목을 갱신했습니다.${excludedTerms ? ` 다른 학기 과목 ${excludedTerms}개는 제외했습니다.` : ""}${missingTime ? ` 수업시간을 읽지 못한 과목 ${missingTime}개.` : ""}${missingSchoolCode ? ` 계획서 과목코드를 읽지 못한 과목 ${missingSchoolCode}개.` : ""}${conflicts ? ` 직접 수정한 코드 ${conflicts}개는 유지했습니다.` : ""}`;
+    setMessage("");
     setError("");
+    onComplete(message);
     return true;
   }
 
