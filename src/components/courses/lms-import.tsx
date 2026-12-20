@@ -32,7 +32,7 @@ function requestCanvasCourses(): Promise<ExtensionResult> {
   });
 }
 
-export function LmsImport() {
+export function LmsImport({ onComplete }: { onComplete: (message: string) => void }) {
   const { ready, update } = useCourses();
   const [loading, setLoading] = useState(false);
   const [imported, setImported] = useState<CanvasCourse[] | null>(null);
@@ -44,18 +44,20 @@ export function LmsImport() {
   const termOptions = Array.from(new Map((imported ?? []).map(c => [c.termId, c.termName])).entries());
   const selected = (imported ?? []).filter(c => c.termId === termId);
 
-  function applyCourses(items: CanvasCourse[], targetYear: number, targetSemester: Semester, excludedTerms = 0) {
+  async function applyCourses(items: CanvasCourse[], targetYear: number, targetSemester: Semester, excludedTerms = 0) {
     const report: { value?: ReturnType<typeof mergeLmsCourses> } = {};
-    const saved = update(current => {
+    const saved = await update(current => {
       report.value = mergeLmsCourses(current, items, targetYear, targetSemester, () => crypto.randomUUID());
       return report.value.added || report.value.updated ? report.value.courses : current;
     });
-    if (!saved || !report.value) { setError("과목을 저장하지 못했습니다. 로그인 상태와 브라우저 저장 설정을 확인해 주세요."); return false; }
+    if (!saved || !report.value) { setError("과목을 저장하지 못했습니다. 로그인 상태와 서버 연결을 확인해 주세요."); return false; }
     const missingTime = items.filter(item => !item.meetings.length).length;
     const missingSchoolCode = items.filter(item => !item.syllabus?.code).length;
     const conflicts = report.value.codeConflicts;
-    setMessage(`${report.value.added}개 과목을 추가하고 ${report.value.updated}개 과목을 갱신했습니다.${excludedTerms ? ` 다른 학기 과목 ${excludedTerms}개는 제외했습니다.` : ""}${missingTime ? ` 수업시간을 읽지 못한 과목 ${missingTime}개.` : ""}${missingSchoolCode ? ` 계획서 과목코드를 읽지 못한 과목 ${missingSchoolCode}개.` : ""}${conflicts ? ` 직접 수정한 코드 ${conflicts}개는 유지했습니다.` : ""}`);
+    const message = `${report.value.added}개 과목을 추가하고 ${report.value.updated}개 과목을 갱신했습니다.${excludedTerms ? ` 다른 학기 과목 ${excludedTerms}개는 제외했습니다.` : ""}${missingTime ? ` 수업시간을 읽지 못한 과목 ${missingTime}개.` : ""}${missingSchoolCode ? ` 계획서 과목코드를 읽지 못한 과목 ${missingSchoolCode}개.` : ""}${conflicts ? ` 직접 수정한 코드 ${conflicts}개는 유지했습니다.` : ""}`;
+    setMessage("");
     setError("");
+    onComplete(message);
     return true;
   }
 
@@ -69,7 +71,12 @@ export function LmsImport() {
       const automaticTerm = inferCurrentCanvasTerm(result);
       if (automaticTerm) {
         const current = result.filter(item => item.termId === automaticTerm.termId);
-        if (applyCourses(current, automaticTerm.year, automaticTerm.semester, result.length - current.length)) { setImported(null); setTermId(""); }
+        if (await applyCourses(current, automaticTerm.year, automaticTerm.semester, result.length - current.length)) {
+          setImported(null); setTermId("");
+        } else {
+          setImported(result); setTermId(automaticTerm.termId);
+          setYear(String(automaticTerm.year)); setSemester(automaticTerm.semester);
+        }
         return;
       }
       setImported(result);
@@ -79,12 +86,12 @@ export function LmsImport() {
     finally { setLoading(false); }
   }
 
-  function addCourses() {
+  async function addCourses() {
     const parsedYear = Number(year);
     if (!termId || !semester || !/^\d{4}$/.test(year) || parsedYear < 2000 || parsedYear > 2100) {
       setError("가져올 Canvas 학기와 기록할 연도·학기를 확인해 주세요."); return;
     }
-    if (applyCourses(selected, parsedYear, semester)) { setImported(null); setTermId(""); }
+    if (await applyCourses(selected, parsedYear, semester)) { setImported(null); setTermId(""); }
   }
 
   return <Card className="grid gap-3 p-5">
@@ -99,12 +106,11 @@ export function LmsImport() {
         <li>Canvas와 GradHelper 탭을 새로고침하고 Canvas에 로그인한 뒤 ‘LMS 과목 불러오기’를 누릅니다.</li>
       </ol>
     </details>
-    <p className="text-xs leading-5 text-[#718078]">과목명·코드·학기와 강의계획서의 학점·이수구분·수업 요일·교시·담당교수·수업 개요를 가져옵니다. 비밀번호를 입력받지 않으며 과제와 성적은 별도 조회하지 않습니다. <a href="https://ccanvas.joongbu.ac.kr/" target="_blank" rel="noreferrer" className="font-bold text-[#176b45] underline">Canvas 열기 ↗</a></p>
-    <p className="text-xs leading-5 text-[#718078]">개발용 확장 프로그램은 로컬 3000번 포트에서만 작동합니다. 가져온 정보는 강의계획서와 비교해 주세요. 이수 상태·인정 여부를 확인하고 수정해야 학점에 집계됩니다.</p>
+    <p className="text-xs leading-5 text-[#718078]">이수 상태·인정 여부를 확인하고 수정해야 학점에 집계됩니다. <a href="https://ccanvas.joongbu.ac.kr/" target="_blank" rel="noreferrer" className="font-bold text-[#176b45] underline">Canvas 열기 ↗</a></p>
     {error && <p role="alert" className="text-sm text-rose-700">{error}</p>}
     {message && <p role="status" className="text-sm text-[#176b45]">{message}</p>}
     {imported && imported.length > 0 && <div className="grid gap-4 border-t border-[#e8ede9] pt-4">
-      <p className="text-sm font-semibold">학기를 자동으로 확인할 수 없어 선택이 필요합니다.</p>
+      <p className="text-sm font-semibold">가져올 학기와 과목을 확인해 주세요.</p>
       <div className="grid gap-3 sm:grid-cols-3">
         <label className="grid gap-2 text-sm font-semibold">Canvas 학기<SelectInput value={termId} onChange={e => setTermId(e.target.value)}><option value="">학기 선택</option>{termOptions.map(([id, name]) => <option value={id} key={id}>{name}{id === "unknown" ? "" : ` (${id})`}</option>)}</SelectInput></label>
         <label className="grid gap-2 text-sm font-semibold">기록할 연도<TextInput type="number" min="2000" max="2100" placeholder="예: 2026" value={year} onChange={e => setYear(e.target.value)} /></label>

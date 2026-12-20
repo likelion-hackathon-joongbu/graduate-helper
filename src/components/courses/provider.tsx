@@ -1,77 +1,136 @@
 "use client";
 
-import { createContext, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
+import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import type { Course } from "@/lib/courses";
-import { courseKey, hasLegacyCourses, importLegacyCourses, readCourses } from "@/lib/course-storage";
+import { courseKey, legacyCourseKey } from "@/lib/course-storage";
+import { normalizeCourses, readCourseSnapshot, type CourseSnapshot } from "@/lib/course-snapshot";
 
-type CourseContext = { editorKey: string; courses: Course[]; ready: boolean; error: string; hasLegacy: boolean; importLegacy: () => number | null; save: (courses: Course[]) => boolean; update: (transform: (courses: Course[]) => Course[]) => boolean };
+type Conflict = { latest: CourseSnapshot; draft: Course[] };
+type CourseContext = {
+  userId: string | null; editorKey: string; courses: Course[]; ready: boolean; error: string;
+  saving: boolean; conflict: Conflict | null; hasLegacy: boolean;
+  importLegacy: () => Promise<number | null>;
+  save: (courses: Course[]) => Promise<boolean>;
+  update: (transform: (courses: Course[]) => Course[]) => Promise<boolean>;
+  resolveConflict: (replace: boolean) => Promise<void>; reload: () => void;
+};
 const Context = createContext<CourseContext | null>(null);
-const empty = { courses: [] as Course[], ready: false, error: "", hasLegacy: false };
-const invalid = { courses: [] as Course[], ready: false, error: "저장된 과목을 읽지 못했습니다. 브라우저 저장소를 확인해 주세요.", hasLegacy: false };
-
-function makeStore(userId: string | null) {
-  let cachedRaw: string | null | undefined;
-  let cachedLegacy: boolean | undefined;
-  let cached = empty;
-  return {
-    getSnapshot() {
-      if (!userId) return empty;
-      try {
-        const raw = localStorage.getItem(courseKey(userId));
-        const hasLegacy = hasLegacyCourses(localStorage);
-        if (raw === cachedRaw && hasLegacy === cachedLegacy) return cached;
-        const courses = readCourses(localStorage, userId);
-        cachedRaw = raw;
-        cachedLegacy = hasLegacy;
-        cached = { courses, ready: true, error: "", hasLegacy };
-        return cached;
-      } catch { return invalid; }
-    },
-    subscribe(callback: () => void) {
-      window.addEventListener("storage", callback);
-      window.addEventListener("gradhelper-courses", callback);
-      return () => { window.removeEventListener("storage", callback); window.removeEventListener("gradhelper-courses", callback); };
-    },
-  };
+function mergeBrowserCourses(current: Course[], incoming: Course[]) {
+  const ids = new Set(current.map(c => c.id));
+  const canvasIds = new Set(current.map(c => c.canvasCourseId).filter(Boolean));
+  const added = incoming.filter(c => {
+    if (ids.has(c.id) || c.canvasCourseId && canvasIds.has(c.canvasCourseId)) return false;
+    ids.add(c.id);
+    if (c.canvasCourseId) canvasIds.add(c.canvasCourseId);
+    return true;
+  });
+  return [...current, ...added];
+}
+function browserSource(userId: string) {
+  return [localStorage.getItem(courseKey(userId)), localStorage.getItem(legacyCourseKey)];
+}
+function importReceiptKey(userId: string) { return courseKey(userId) + ".imported"; }
+function browserCourses(userId: string): Course[] {
+  const own = normalizeCourses(JSON.parse(localStorage.getItem(courseKey(userId)) ?? "[]"));
+  const legacy = normalizeCourses(JSON.parse(localStorage.getItem(legacyCourseKey) ?? "[]"));
+  return mergeBrowserCourses(own, legacy);
 }
 
 function UserCourses({ userId, editorKey, sessionError, children }: { userId: string | null; editorKey: string; sessionError: string; children: ReactNode }) {
-  const store = useMemo(() => makeStore(userId), [userId]);
-  const { courses, ready, error: loadError, hasLegacy } = useSyncExternalStore(store.subscribe, store.getSnapshot, () => empty);
-  const currentAccess = useRef<{ userId: string | null; ready: boolean }>({ userId: null, ready: false });
+  const [loaded, setLoaded] = useState<{ userId: string; snapshot: CourseSnapshot } | null>(null);
+  const [error, setError] = useState("");
+  const [saving, setSaving] = useState(false);
+  const [conflict, setConflict] = useState<Conflict | null>(null);
+  const [hasLegacy, setHasLegacy] = useState(false);
+  const [reloadKey, setReloadKey] = useState(0);
+  const [editorVersion, setEditorVersion] = useState(0);
+  const currentAccess = useRef<string | null>(null);
+  const snapshotRef = useRef(loaded);
+  const savingRef = useRef(false);
   useLayoutEffect(() => {
-    currentAccess.current = { userId, ready };
-    return () => { currentAccess.current = { userId: null, ready: false }; };
-  }, [userId, ready]);
-  const [errorState, setErrorState] = useState<{ userId: string | null; message: string }>({ userId: null, message: "" });
-  const [importedFor, setImportedFor] = useState<string | null>(null);
-  const setError = (message: string) => setErrorState({ userId, message });
-  function update(transform: (courses: Course[]) => Course[]) {
-    if (!userId || !ready || currentAccess.current.userId !== userId || !currentAccess.current.ready) return false;
+    currentAccess.current = userId;
+    return () => { currentAccess.current = null; };
+  }, [userId]);
+  const ready = Boolean(userId && loaded?.userId === userId);
+  const courses = ready ? loaded!.snapshot.courses : [];
+
+  useEffect(() => {
+    if (!userId || snapshotRef.current?.userId === userId) return;
+    let active = true;
+    setError(""); setConflict(null); setHasLegacy(false);
+    async function load() {
+      try {
+        const response = await fetch("/api/courses/snapshot", { cache: "no-store" });
+        const data = await response.json();
+        if (!active) return;
+        if (!response.ok || data.userId !== userId) throw new Error(data.message || "수강 기록을 불러오지 못했습니다.");
+        const snapshot = readCourseSnapshot(data.snapshot);
+        snapshotRef.current = { userId: userId!, snapshot };
+        setLoaded(snapshotRef.current);
+        // Inspect presence only. Unowned contents are read after confirmation.
+        try {
+          const source = browserSource(userId!);
+          setHasLegacy(source.some(raw => raw !== null && raw.trim() !== "[]") && localStorage.getItem(importReceiptKey(userId!)) !== JSON.stringify(source));
+        } catch { /* DB access works without browser storage. */ }
+      } catch (reason) { if (active) setError(reason instanceof Error ? reason.message : "수강 기록을 불러오지 못했습니다."); }
+    }
+    void load();
+    return () => { active = false; };
+  }, [userId, reloadKey]);
+
+  async function persist(next: Course[], expectedRevision: number | null) {
+    if (!userId || currentAccess.current !== userId || savingRef.current) return false;
+    savingRef.current = true; setSaving(true); setError("");
     try {
-      const current = readCourses(localStorage, userId);
-      const next = transform(current);
-      if (next !== current) {
-        localStorage.setItem(courseKey(userId), JSON.stringify(next));
-        window.dispatchEvent(new Event("gradhelper-courses"));
+      const normalized = normalizeCourses(next);
+      const response = await fetch("/api/courses/snapshot", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ accountId: userId, expectedRevision, courses: normalized }) });
+      const data = await response.json();
+      if (currentAccess.current !== userId) return false;
+      if (response.status === 409 && data.userId === userId) {
+        setConflict({ latest: readCourseSnapshot(data.snapshot), draft: normalized });
+        setError("다른 화면에서 저장한 최신 기록을 확인한 후 처리해 주세요.");
+        return false;
       }
-      setError("");
+      if (!response.ok || data.userId !== userId) throw new Error(data.message || "수강 기록을 저장하지 못했습니다.");
+      const snapshot = readCourseSnapshot(data.snapshot);
+      snapshotRef.current = { userId, snapshot }; setLoaded(snapshotRef.current); setConflict(null);
       return true;
-    } catch { setError("브라우저에 저장하지 못했습니다. 저장 공간과 설정을 확인해 주세요."); return false; }
+    } catch (reason) {
+      if (currentAccess.current === userId) setError(reason instanceof Error ? reason.message : "수강 기록을 저장하지 못했습니다. 다시 시도해 주세요.");
+      return false;
+    } finally { savingRef.current = false; setSaving(false); }
   }
-  function save(next: Course[]) { return update(() => next); }
-  function importLegacy() {
-    if (!userId || !ready || currentAccess.current.userId !== userId || !currentAccess.current.ready) return null;
+  async function update(transform: (courses: Course[]) => Course[]) {
+    const current = snapshotRef.current;
+    if (!userId || currentAccess.current !== userId || current?.userId !== userId || conflict || savingRef.current) return false;
     try {
-      const count = importLegacyCourses(localStorage, userId);
-      window.dispatchEvent(new Event("gradhelper-courses"));
-      setError("");
-      setImportedFor(userId);
-      return count;
-    } catch { setError("기존 기록을 가져오지 못했습니다. 원본은 그대로 보관됩니다. 브라우저 저장소와 데이터 형식을 확인해 주세요."); return null; }
+      const next = transform(current.snapshot.courses);
+      if (next === current.snapshot.courses) return true;
+      return await persist(next, current.snapshot.revision);
+    } catch { setError("과목 변경 내용을 확인해 주세요."); return false; }
   }
-  const error = errorState.userId === userId ? errorState.message : "";
-  return <Context.Provider value={{ editorKey, courses, ready, error: error || loadError || sessionError, save, update, hasLegacy: hasLegacy && importedFor !== userId, importLegacy }}>{children}</Context.Provider>;
+  async function importLegacy() {
+    if (!userId || !ready) return null;
+    try {
+      const source = JSON.stringify(browserSource(userId));
+      const next = mergeBrowserCourses(courses, browserCourses(userId));
+      const count = next.length - courses.length;
+      if (!await update(() => next)) return null;
+      setHasLegacy(false);
+      try { localStorage.setItem(importReceiptKey(userId), source); } catch { /* The DB save already succeeded. Retain the source. */ }
+      return count;
+    } catch { setError("브라우저 기록을 가져오지 못했습니다. 원본과 데이터 형식을 확인해 주세요."); return null; }
+  }
+  async function resolveConflict(replace: boolean) {
+    if (!conflict || !userId || currentAccess.current !== userId || savingRef.current) return;
+    if (replace) { if (await persist(conflict.draft, conflict.latest.revision)) setEditorVersion(version => version + 1); return; }
+    snapshotRef.current = { userId, snapshot: conflict.latest }; setLoaded(snapshotRef.current); setConflict(null); setError(""); setEditorVersion(version => version + 1);
+  }
+  function reload() {
+    if (savingRef.current || conflict) return;
+    snapshotRef.current = null; setLoaded(null); setReloadKey(key => key + 1);
+  }
+  return <Context.Provider value={{ userId, editorKey: editorKey + ":" + editorVersion, courses, ready, error: sessionError || error, saving, conflict: ready ? conflict : null, hasLegacy: ready && hasLegacy, importLegacy, save: next => update(() => next), update, resolveConflict, reload }}>{children}</Context.Provider>;
 }
 
 export function CourseProvider({ children }: { children: ReactNode }) {
@@ -115,4 +174,12 @@ export function useCourses() {
   const context = useContext(Context);
   if (!context) throw new Error("CourseProvider missing");
   return context;
+}
+
+export function useCourseAccountId() {
+  return useContext(Context)?.userId ?? null;
+}
+
+export function useOptionalCourses() {
+  return useContext(Context);
 }

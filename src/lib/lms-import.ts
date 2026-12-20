@@ -119,7 +119,7 @@ export function prepareLmsCourses(existing: Course[], items: CanvasCourse[], yea
     if (seen.has(item.id)) continue;
     seen.add(item.id);
     added.push({ id: createId(), canvasCourseId: item.id, courseCode: item.syllabus?.code || item.code, name: item.syllabus?.name || item.name,
-      credits: item.syllabus?.credits ?? null, category: creditCategory(item.syllabus?.category ?? ""), status: "unknown", recognitionUncertain: true, year, semester,
+      credits: item.syllabus?.credits ?? null, category: creditCategory(item.syllabus?.category ?? ""), status: "in_progress", recognitionUncertain: true, year, semester,
       meetings: item.meetings.map(meeting => ({ ...meeting, ...(meeting.periods ? { periods: [...meeting.periods] } : {}) })), syllabusDetails: syllabusDetails(item.syllabus) });
   }
   return added;
@@ -149,6 +149,7 @@ export function mergeLmsCourses(existing: Course[], items: CanvasCourse[], year:
     if (!item || existingCounts.get(item.id) !== 1 || course.year !== year || course.semester !== semester) return course;
     const info = item.syllabus;
     const fields: Partial<Course> = {};
+    if (course.status === "unknown") fields.status = "in_progress";
     let requiresReview = false;
     if (!course.meetings.length && item.meetings.length) fields.meetings = item.meetings.map(meeting => ({ ...meeting, ...(meeting.periods ? { periods: [...meeting.periods] } : {}) }));
     else {

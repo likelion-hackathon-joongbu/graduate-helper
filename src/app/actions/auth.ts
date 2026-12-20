@@ -77,11 +77,15 @@ export async function signUpAction(previous: AuthActionState = emptyState, formD
 }
 
 export async function signOutAction(): Promise<never> {
-  if (!isSupabaseConfigured()) redirect("/demo");
+  if (!isSupabaseConfigured()) redirect("/login");
 
-  const supabase = await createSupabaseServerClient();
-  const { error } = await supabase.auth.signOut({ scope: "local" });
-  if (error) redirect("/settings?auth=signout-error");
+  let failed = false;
+  try {
+    const supabase = await createSupabaseServerClient();
+    const { error } = await supabase.auth.signOut({ scope: "local" });
+    failed = Boolean(error);
+  } catch { failed = true; }
+  if (failed) redirect("/settings?auth=signout-error");
 
   revalidatePath("/", "layout");
   redirect("/login?auth=signed-out");

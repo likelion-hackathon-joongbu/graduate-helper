@@ -37,10 +37,9 @@ function isActive(pathname: string, href: string) {
   return pathname === href || (href !== "/dashboard" && pathname.startsWith(`${href}/`));
 }
 
-export function WorkspaceShell({ children }: { children: ReactNode }) {
+export function WorkspaceShell({ children, profile = null }: { children: ReactNode; profile?: { name: string; department: string | null; admission_year: number | null } | null }) {
   const [menuOpen, setMenuOpen] = useState(false);
   const pathname = usePathname();
-  const current = navItems.find((item) => isActive(pathname, item.href)) ?? { href: "/dashboard", label: pathname === "/settings" ? "사용자 설정" : "데모 미리보기", icon: "home" };
 
   return (
     <div className="min-h-screen lg:flex">
@@ -54,7 +53,6 @@ export function WorkspaceShell({ children }: { children: ReactNode }) {
           <button aria-label="메뉴 닫기" onClick={() => setMenuOpen(false)} className="rounded-lg p-2 text-[#738078] hover:bg-[#f2f5f2] lg:hidden"><Icon name="close" /></button>
         </div>
 
-        <div className="px-3 pb-2 text-[11px] font-bold tracking-[0.12em] text-[#a0aaa3]">WORKSPACE</div>
         <nav aria-label="주 메뉴" className="grid gap-1">
           {navItems.map((item) => {
             const selected = isActive(pathname, item.href);
@@ -67,28 +65,18 @@ export function WorkspaceShell({ children }: { children: ReactNode }) {
         </nav>
 
         <div className="mt-auto">
-          <Link href="/settings" onClick={() => setMenuOpen(false)} aria-current={pathname === "/settings" ? "page" : undefined} className={`mb-4 flex min-h-11 items-center gap-3 rounded-xl px-3 text-sm font-semibold ${pathname === "/settings" ? "bg-[#eaf5ed] text-[#176b45]" : "text-[#647168] hover:bg-[#f5f7f5]"}`}><Icon name="settings" size={19} />사용자 설정</Link>
-          <div className="rounded-2xl bg-[#f5f8f5] p-3.5">
+          <Link href="/settings" aria-label="프로필 설정 열기" aria-current={pathname === "/settings" ? "page" : undefined} onClick={() => setMenuOpen(false)} className="block rounded-2xl bg-[#f5f8f5] p-3.5 transition hover:bg-[#eaf5ed] focus-visible:outline-2 focus-visible:outline-[#176b45]">
             <div className="flex items-center gap-3">
-              <span className="flex h-9 w-9 items-center justify-center rounded-full bg-[#d8ebdd] text-xs font-bold text-[#176b45]">26</span>
-              <div className="min-w-0"><p className="truncate text-sm font-bold text-[#34443a]">정보보호학전공</p><p className="mt-0.5 text-xs text-[#7a887f]">26학번 · 예시 프로필</p></div>
+              <span className="flex h-9 w-9 items-center justify-center rounded-full bg-[#d8ebdd] text-xs font-bold text-[#176b45]">{profile?.name?.slice(0, 1) || (profile?.admission_year ? String(profile.admission_year).slice(-2) : "G")}</span>
+              <div className="min-w-0"><p className="truncate text-sm font-bold text-[#34443a]">{profile?.name || profile?.department || "프로필을 설정해주세요"}</p><p className="mt-0.5 text-xs text-[#7a887f]">{[profile?.name ? profile.department : "", profile?.admission_year ? `${profile.admission_year}학번` : ""].filter(Boolean).join(" · ") || "학과 · 입학연도 입력"}</p></div>
             </div>
-            <p className="mt-3 border-t border-[#e5ebe6] pt-3 text-[11px] leading-5 text-[#86928a]">표시된 학점과 활동은 화면 확인용 예시입니다.</p>
-          </div>
+          </Link>
         </div>
       </aside>
 
       <div className="min-w-0 flex-1">
-        <header className="sticky top-0 z-20 flex h-[68px] items-center justify-between border-b border-[#e8ede9] bg-[#f8faf8]/95 px-4 backdrop-blur sm:px-7 lg:px-9">
-          <div className="flex items-center gap-3">
-            <button aria-label="메뉴 열기" aria-expanded={menuOpen} onClick={() => setMenuOpen(true)} className="rounded-xl border border-[#e4eae5] bg-white p-2.5 text-[#526158] lg:hidden"><Icon name="menu" /></button>
-            <div><p className="text-sm font-bold text-[#27372d]">{current.label}</p><p className="hidden text-xs text-[#839087] sm:block">GradHelper · 학생 지원 워크스페이스</p></div>
-          </div>
-          <Link href="/demo" className="inline-flex min-h-9 items-center gap-2 rounded-full border border-[#e2e9e3] bg-white px-3 text-xs font-semibold text-[#536258] hover:border-[#b9d1c0]">
-            <span className="h-2 w-2 rounded-full bg-[#76b98a]" />예시 화면
-          </Link>
-        </header>
-        <main id="main-content" className="mx-auto w-full max-w-[1440px] px-4 py-7 sm:px-7 sm:py-9 lg:px-9">{children}</main>
+        <button aria-label="메뉴 열기" aria-expanded={menuOpen} onClick={() => setMenuOpen(true)} className="fixed left-4 top-4 z-20 rounded-xl border border-[#e4eae5] bg-white p-2.5 text-[#526158] shadow-sm lg:hidden"><Icon name="menu" /></button>
+        <main id="main-content" className="mx-auto w-full max-w-[1440px] px-4 pb-7 pt-20 sm:px-7 sm:pb-9 lg:px-9 lg:pt-9">{children}</main>
       </div>
     </div>
   );

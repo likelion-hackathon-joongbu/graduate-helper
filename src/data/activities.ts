@@ -1,16 +1,11 @@
-import type { Activity, Participation } from "@/lib/activities";
+import type { Activity } from "@/lib/activities";
 
-const source = { title: "팀 시연용 예시", reference: "공식 공지 미연결", asOf: "2026-12-19", verified: false };
+const source = { title: "중부대학교 학생성장교양학부 비교과프로그램", url: "https://www.joongbu.ac.kr/menu.es?mid=j40302000000", reference: "교과 연계형·개인 참여형 프로그램 안내", asOf: "2026-12-20", verified: true };
 export const offers: Activity[] = [
-  { id: "security-career", title: "정보보호 직무 멘토링", category: "진로", description: "현직자와 함께 보안 직무별 준비 과정을 살펴봐요.", advertisedHexaPoints: 5, source },
-  { id: "study", title: "전공 스터디 모임", category: "학습", description: "팀원과 함께 전공 학습 계획을 세워요.", advertisedHexaPoints: 4, source },
-  { id: "volunteer", title: "디지털 교육 봉사", category: "봉사", description: "지역 주민의 스마트폰 활용을 도와요.", source },
-  { id: "portfolio", title: "포트폴리오 클리닉", category: "진로", description: "프로젝트 경험을 정리하고 피드백을 받아요.", advertisedHexaPoints: 3, source },
-  { id: "demo-activity-1", title: "보안 워크숍", category: "학습", description: "개인정보 보호 원칙을 사례로 배워요.", advertisedHexaPoints: 22, source },
-  { id: "demo-activity-2", title: "학술 프로그램", category: "학습", description: "전공 연구 결과를 발표하고 토론해요.", advertisedHexaPoints: 8, source },
-];
-
-export const initialRecords: Participation[] = [
-  { id: "hexa-1", activityId: "demo-activity-1", title: "보안 워크숍", status: "recognized", recognizedPoints: 22 },
-  { id: "hexa-2", activityId: "demo-activity-2", title: "학술 프로그램", status: "pending", expectedPoints: 8 },
+  { id: "jb-english-lab", title: "English Lab", category: "글로벌마인드", description: "원어민 교수와 함께하는 영어 학습", advertisedHexaPoints: 1, schedule: "3~5월, 9~11월", source },
+  { id: "jb-speaking-writing", title: "JB말글특강", category: "의사소통 및 대인관계", description: "말하기와 글쓰기 역량을 기르는 온라인 특강", advertisedHexaPoints: 2, schedule: "3~5월, 9~11월", source },
+  { id: "jb-excel", title: "엑셀 기초와 활용", category: "정보기술 및 활용", description: "스프레드시트로 데이터를 활용하는 학습", advertisedHexaPoints: 4, schedule: "1~11월", source },
+  { id: "jb-startup-writing", title: "스타트업 글쓰기", category: "고차적사고", description: "글쓰기와독서 교과 연계 활동", pointDetails: "참여 3점 · 수상 6점", schedule: "4~5월, 10~11월", source },
+  { id: "jb-convergence-ideas", title: "융복합 아이디어 경진대회", category: "고차적사고", description: "말하기와사고 교과 연계 아이디어 활동", pointDetails: "참여 3점 · 수상 6점", schedule: "4~5월, 10~11월", source },
+  { id: "jb-local-project", title: "JB지역혁신프로젝트 경진대회", category: "의사소통 및 대인관계", description: "지역사회 프로젝트 성과를 공유하는 대회", advertisedHexaPoints: 6, schedule: "6월, 12월", source },
 ];
