@@ -13,11 +13,11 @@ const emptyMeeting = (): Meeting => ({ day: "월", start: "09:00", end: "10:00",
 const semesterName = (course: Course) => `${course.year}년 ${semesters[course.semester]}`;
 
 function CourseForm({ initial, onClose }: { initial?: Course; onClose: () => void }) {
-  const { courses, save } = useCourses();
+  const { courses, save, saving } = useCourses();
   const [meetings, setMeetings] = useState<Meeting[]>(initial?.meetings ?? []);
   const [category, setCategory] = useState<CreditCategory | "">(initial ? initial.category ?? "" : "major_elective");
   const [error, setError] = useState("");
-  function submit(event: FormEvent<HTMLFormElement>) {
+  async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const form = new FormData(event.currentTarget);
     const value = (name: string) => String(form.get(name) ?? "").trim();
@@ -36,7 +36,7 @@ function CourseForm({ initial, onClose }: { initial?: Course; onClose: () => voi
       canvasCourseId: initial?.canvasCourseId,
       syllabusDetails: initial?.syllabusDetails,
     };
-    if (save(initial ? courses.map(c => c.id === initial.id ? course : c) : [...courses, course])) onClose();
+    if (await save(initial ? courses.map(c => c.id === initial.id ? course : c) : [...courses, course])) onClose();
   }
   function updateMeeting(index: number, field: keyof Meeting, value: string) {
     setMeetings(meetings.map((m, i) => i === index ? { ...m, [field]: field === "end" && value === "00:00" && m.periods?.includes(15) ? "24:00" : value } : m));
@@ -67,16 +67,23 @@ function CourseForm({ initial, onClose }: { initial?: Course; onClose: () => voi
         <div><Button type="button" variant="secondary" size="sm" onClick={() => setMeetings([...meetings, emptyMeeting()])}>+ 수업 시간 추가</Button></div>
       </fieldset>
       {error && <p role="alert" className="text-sm text-rose-700">{error}</p>}
-      <div className="flex gap-2"><Button type="submit">저장</Button><Button type="button" variant="secondary" onClick={onClose}>취소</Button></div>
+      <div className="flex gap-2"><Button type="submit" disabled={saving}>{saving ? "저장 중…" : "저장"}</Button><Button type="button" variant="secondary" onClick={onClose}>취소</Button></div>
     </form>
   </Card>;
 }
 
 export function CoursesView() {
-  const { editorKey, ready, error } = useCourses();
+  const { editorKey, ready, error, saving, conflict, resolveConflict, reload } = useCourses();
   return <>
-    {!ready && <p role="status" className="text-sm text-[#718078]">{error || "로그인과 수강 기록을 확인하는 중입니다."}</p>}
-    <div hidden={!ready}><CoursesViewContent key={editorKey} /></div>
+    {!ready && <div className="grid gap-3"><p role="status" className="text-sm text-[#718078]">{error || "로그인과 수강 기록을 확인하는 중입니다."}</p>{error && <Button variant="secondary" onClick={reload}>다시 불러오기</Button>}</div>}
+    {conflict && <Card className="mb-5 grid gap-3 border-amber-300 p-5" role="alert">
+      <h2 className="font-bold">수강 기록 저장 충돌</h2>
+      <p className="text-sm">최신 기록과 이번 변경 내용을 확인해 주세요. 이번 변경으로 저장하면 최신 목록 전체가 교체됩니다.</p>
+      <div className="grid gap-4 sm:grid-cols-2">{[{ label: "서버 최신 기록", items: conflict.latest.courses }, { label: "이번 변경 내용", items: conflict.draft }].map(({ label, items }) => <div key={label}><h3 className="font-semibold">{label}</h3><ul className="mt-2 max-h-60 overflow-auto text-sm">{items.map(c => <li key={c.id}>{c.name} · {c.courseCode} · {c.credits ?? "미확인"}학점 · {c.status === "unknown" ? "확인 필요" : statuses[c.status]}</li>)}{!items.length && <li>과목 없음</li>}</ul></div>)}</div>
+      <div className="flex flex-wrap gap-2"><Button disabled={saving} onClick={() => void resolveConflict(true)}>확인 후 이번 변경으로 저장</Button><Button disabled={saving} variant="secondary" onClick={() => void resolveConflict(false)}>이번 변경 취소하고 최신 기록 사용</Button></div>
+      {error && <p className="text-sm text-rose-700">{error}</p>}
+    </Card>}
+    <fieldset disabled={saving || Boolean(conflict)} hidden={!ready} className="min-w-0"><CoursesViewContent key={editorKey} /></fieldset>
   </>;
 }
 
@@ -93,7 +100,7 @@ function CoursesViewContent() {
   const hasOverlap = timetable.some((a, i) => timetable.some((b, j) => i < j && a.course.year === b.course.year && a.course.semester === b.course.semester && overlaps(a.meeting, b.meeting)));
   return <div className="grid gap-6">
     <div className="flex flex-wrap items-start justify-between gap-3"><div><h1 className="text-2xl font-bold">수강 · 시간표</h1><p className="mt-2 text-sm text-[#718078]">과목을 직접 입력하면 학점과 시간표가 갱신됩니다.</p></div><Button disabled={!ready} onClick={() => setEditing("new")}>+ 과목 추가</Button></div>
-    {hasLegacy && <Card className="grid gap-3 p-5"><h2 className="font-bold">기존 공용 수강 기록 가져오기</h2><p className="text-sm text-[#718078]">이 브라우저의 이전 기록은 저장한 계정을 확인할 수 없습니다. 본인 기록일 때만 현재 계정으로 복사해 주세요. 기존 원본은 삭제되지 않습니다.</p><label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={ownsLegacy} onChange={event => setOwnsLegacy(event.target.checked)} />기존 기록이 본인의 기록임을 확인했습니다.</label><div><Button type="button" variant="secondary" disabled={!ready || !ownsLegacy} onClick={() => { const count = importLegacy(); if (count !== null) setMigrationMessage(`기존 기록 ${count}개를 가져왔습니다. 중복 기록은 기존 내용을 유지했습니다.`); }}>확인 후 기존 기록 가져오기</Button></div></Card>}
+    {hasLegacy && <Card className="grid gap-3 p-5"><h2 className="font-bold">기존 브라우저 수강 기록 가져오기</h2><p className="text-sm text-[#718078]">이 브라우저에 남은 기록이 본인 기록인지 확인하고 계정에 저장해 주세요.</p><label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={ownsLegacy} onChange={event => setOwnsLegacy(event.target.checked)} />기존 기록이 본인의 기록임을 확인했습니다.</label><div><Button type="button" variant="secondary" disabled={!ready || !ownsLegacy} onClick={async () => { const count = await importLegacy(); if (count !== null) setMigrationMessage(`기존 기록 ${count}개를 가져왔습니다. 중복 기록은 기존 내용을 유지했습니다.`); }}>확인 후 기존 기록 가져오기</Button></div></Card>}
     {migrationMessage && <p role="status" className="text-sm text-[#176b45]">{migrationMessage}</p>}
     <LmsImport />
     {error && <p role="alert" className="rounded-xl bg-rose-50 p-3 text-sm text-rose-700">{error}</p>}

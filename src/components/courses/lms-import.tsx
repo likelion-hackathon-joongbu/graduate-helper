@@ -44,13 +44,13 @@ export function LmsImport() {
   const termOptions = Array.from(new Map((imported ?? []).map(c => [c.termId, c.termName])).entries());
   const selected = (imported ?? []).filter(c => c.termId === termId);
 
-  function applyCourses(items: CanvasCourse[], targetYear: number, targetSemester: Semester, excludedTerms = 0) {
+  async function applyCourses(items: CanvasCourse[], targetYear: number, targetSemester: Semester, excludedTerms = 0) {
     const report: { value?: ReturnType<typeof mergeLmsCourses> } = {};
-    const saved = update(current => {
+    const saved = await update(current => {
       report.value = mergeLmsCourses(current, items, targetYear, targetSemester, () => crypto.randomUUID());
       return report.value.added || report.value.updated ? report.value.courses : current;
     });
-    if (!saved || !report.value) { setError("과목을 저장하지 못했습니다. 로그인 상태와 브라우저 저장 설정을 확인해 주세요."); return false; }
+    if (!saved || !report.value) { setError("과목을 저장하지 못했습니다. 로그인 상태와 서버 연결을 확인해 주세요."); return false; }
     const missingTime = items.filter(item => !item.meetings.length).length;
     const missingSchoolCode = items.filter(item => !item.syllabus?.code).length;
     const conflicts = report.value.codeConflicts;
@@ -69,7 +69,12 @@ export function LmsImport() {
       const automaticTerm = inferCurrentCanvasTerm(result);
       if (automaticTerm) {
         const current = result.filter(item => item.termId === automaticTerm.termId);
-        if (applyCourses(current, automaticTerm.year, automaticTerm.semester, result.length - current.length)) { setImported(null); setTermId(""); }
+        if (await applyCourses(current, automaticTerm.year, automaticTerm.semester, result.length - current.length)) {
+          setImported(null); setTermId("");
+        } else {
+          setImported(result); setTermId(automaticTerm.termId);
+          setYear(String(automaticTerm.year)); setSemester(automaticTerm.semester);
+        }
         return;
       }
       setImported(result);
@@ -79,12 +84,12 @@ export function LmsImport() {
     finally { setLoading(false); }
   }
 
-  function addCourses() {
+  async function addCourses() {
     const parsedYear = Number(year);
     if (!termId || !semester || !/^\d{4}$/.test(year) || parsedYear < 2000 || parsedYear > 2100) {
       setError("가져올 Canvas 학기와 기록할 연도·학기를 확인해 주세요."); return;
     }
-    if (applyCourses(selected, parsedYear, semester)) { setImported(null); setTermId(""); }
+    if (await applyCourses(selected, parsedYear, semester)) { setImported(null); setTermId(""); }
   }
 
   return <Card className="grid gap-3 p-5">
@@ -103,7 +108,7 @@ export function LmsImport() {
     {error && <p role="alert" className="text-sm text-rose-700">{error}</p>}
     {message && <p role="status" className="text-sm text-[#176b45]">{message}</p>}
     {imported && imported.length > 0 && <div className="grid gap-4 border-t border-[#e8ede9] pt-4">
-      <p className="text-sm font-semibold">학기를 자동으로 확인할 수 없어 선택이 필요합니다.</p>
+      <p className="text-sm font-semibold">가져올 학기와 과목을 확인해 주세요.</p>
       <div className="grid gap-3 sm:grid-cols-3">
         <label className="grid gap-2 text-sm font-semibold">Canvas 학기<SelectInput value={termId} onChange={e => setTermId(e.target.value)}><option value="">학기 선택</option>{termOptions.map(([id, name]) => <option value={id} key={id}>{name}{id === "unknown" ? "" : ` (${id})`}</option>)}</SelectInput></label>
         <label className="grid gap-2 text-sm font-semibold">기록할 연도<TextInput type="number" min="2000" max="2100" placeholder="예: 2026" value={year} onChange={e => setYear(e.target.value)} /></label>

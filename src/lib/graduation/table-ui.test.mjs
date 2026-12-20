@@ -25,6 +25,7 @@ const { evaluateSchoolSnapshot, normalizeSchoolSnapshot } = await import("./scho
 const success = { status: "success", message: "저장했습니다.", record: { snapshot: null, revision: 1 } };
 globalThis.fetch = async url => {
   if (url === "/api/courses/session") return { ok: true, json: async () => ({ userId: "test-user" }) };
+  if (url === "/api/courses/snapshot") return { ok: true, json: async () => ({ userId: "test-user", snapshot: { courses: [], revision: null, updatedAt: null } }) };
   throw new Error("Unexpected fetch");
 };
 const withCourses = child => createElement(CourseProvider, null, child);
@@ -61,8 +62,10 @@ for (const [format, html, text] of [["HTML", schoolHtml, "이 텍스트 대신 H
     const importer = mount();
     const originalFetch = globalThis.fetch;
     let networkCalls = 0;
+    let serverCourses = [];
     globalThis.fetch = url => {
       if (url === "/api/courses/session") return Promise.resolve({ ok: true, json: async () => ({ userId: "test-user" }) });
+      if (url === "/api/courses/snapshot") return Promise.resolve({ ok: true, json: async () => ({ userId: "test-user", snapshot: { courses: serverCourses, revision: 1, updatedAt: null } }) });
       networkCalls++; throw new Error("Clipboard must stay local");
     };
     let graduation;
@@ -99,20 +102,24 @@ for (const [format, html, text] of [["HTML", schoolHtml, "이 텍스트 대신 H
         { id: "c1", courseCode: "C1", name: "입력 과목", credits: 3, category: "major_elective", status: "completed", year: 2026, semester: "1", meetings: [] },
         { id: "c2", courseCode: "C2", name: "예정 과목", credits: 4, category: "major_elective", status: "planned", year: 2026, semester: "2", meetings: [] },
       ];
-      localStorage.setItem("gradhelper.courses.v2.test-user", JSON.stringify(courses));
+      serverCourses = structuredClone(courses);
       home = mount();
       await home.render(withCourses(createElement(DashboardView, { snapshot: saved, snapshotStatus: "ready" })));
       const summary = home.container.querySelector('[aria-label="학교 현황 졸업요건 요약"]');
       assert.match(summary.textContent, /75학점/);
       assert.match(summary.textContent, /2과목/);
       assert.match(summary.textContent, /0점/);
-      const school = home.container.querySelector('[aria-label="학교 기준 현황"]');
-      const manual = home.container.querySelector('[aria-label="내 수강 기록 학점"]');
+      let school = home.container.querySelector('[aria-label="학교 기준 현황"]');
+      let manual = home.container.querySelector('[aria-label="내 수강 기록 학점"]');
       assert.match(school.textContent, /60학점/);
       assert.match(manual.textContent, /3학점/);
       assert.match(manual.textContent, /7학점/);
       courses[0].credits = 5;
-      await act(async () => { localStorage.setItem("gradhelper.courses.v2.test-user", JSON.stringify(courses)); window.dispatchEvent(new Event("gradhelper-courses")); });
+      serverCourses = structuredClone(courses);
+      await home.unmount(); home = mount();
+      await home.render(withCourses(createElement(DashboardView, { snapshot: saved, snapshotStatus: "ready" })));
+      manual = home.container.querySelector('[aria-label="내 수강 기록 학점"]');
+      school = home.container.querySelector('[aria-label="학교 기준 현황"]');
       assert.match(manual.textContent, /5학점/);
       assert.match(manual.textContent, /9학점/);
       assert.match(school.textContent, /60학점/, "학교 표와 입력 과목은 합산하지 않음");
