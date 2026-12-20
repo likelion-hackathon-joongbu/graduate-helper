@@ -179,3 +179,7 @@ export function useCourses() {
 export function useCourseAccountId() {
   return useContext(Context)?.userId ?? null;
 }
+
+export function useOptionalCourses() {
+  return useContext(Context);
+}

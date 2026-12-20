@@ -432,3 +432,61 @@ test('최초 가져오기 편집 중 서버 현황 props가 갱신되어도 원�
     assert.match(view.container.textContent, /76학점/);
   } finally { await view.unmount(); }
 });
+
+test("졸업 현황 토글은 카드와 세부 모달을 충족 예정으로 전환하고 현재 보기 복귀 시 원래 값 유지", async () => {
+  localStorage.clear();
+  const source = { ...parseSchoolTable({ text: providedSchoolMarkdown }), version: 1, observedOn: "2026-12-20" };
+  source.items.find(item => item.id === "hexa").acquired = 20;
+  source.items.find(item => item.id === "hexa").state = "short";
+  const original = structuredClone(source);
+  const courses = [
+    { id: "english", courseCode: "ENG4", name: "English for Global Citizens Ⅳ", credits: 2, category: "general_basic", status: "in_progress", year: 2026, semester: "2", meetings: [] },
+    { id: "topic", courseCode: "SOC", name: "사회학", credits: 3, category: "general_elective", topicGroup: "사회와 공동체", status: "in_progress", year: 2026, semester: "2", meetings: [] },
+  ];
+  const rawActivity = JSON.stringify({ saved: ["jb-english-lab"], records: [{ id: "a1", activityId: "jb-english-lab", title: "English Lab", status: "pending", expectedPoints: 10 }], interest: "" });
+  localStorage.setItem("gradhelper.activities.v1.forecast-user", rawActivity);
+  const previousFetch = globalThis.fetch;
+  let saves = 0;
+  globalThis.fetch = async (url, init) => {
+    assert.equal(init?.method, undefined, "preview performs read-only requests");
+    if (url === "/api/courses/session") return { ok: true, json: async () => ({ userId: "forecast-user" }) };
+    if (url === "/api/courses/snapshot") return { ok: true, json: async () => ({ userId: "forecast-user", snapshot: { courses, revision: 1, updatedAt: null } }) };
+    throw new Error(url);
+  };
+  const view = mount();
+  try {
+    await view.render(createElement(CourseProvider, null, createElement(ActivityProvider, null, createElement(GraduationView, { initialSnapshot: source, initialRevision: 1, saveAction: async () => { saves++; return success; } }))));
+    assert.match(view.container.textContent, /76학점/);
+    assert.equal([...view.container.querySelectorAll("button")].find(button => button.textContent === "현재 현황").getAttribute("aria-pressed"), "true");
+    await click(view.container, "수료 예상");
+    assert.match(view.container.textContent, /71학점/);
+    assert.match(view.container.textContent, /충족 예정/);
+    assert.match(view.container.querySelector('[aria-label="기초교양 상세 보기"]').textContent, /충족 예정/);
+    assert.match(view.container.querySelector('[aria-label="자유교양 상세 보기"]').textContent, /충족 예정/);
+    assert.ok([...view.container.querySelectorAll("select")].every(select => select.disabled));
+    await act(async () => view.container.querySelector('[aria-label="기초교양 상세 보기"]').click());
+    const iv = [...view.container.querySelectorAll("dialog h3")].find(heading => heading.textContent === "English for Global Citizens IV");
+    assert.match(iv.parentElement.textContent, /충족 예정/);
+    await click(view.container, "닫기");
+    await click(view.container, "현재 현황");
+    assert.match(view.container.textContent, /76학점/);
+    assert.doesNotMatch(view.container.textContent, /충족 예정/);
+    assert.ok([...view.container.querySelectorAll("select")].every(select => !select.disabled));
+    assert.equal(saves, 0);
+    assert.deepEqual(source, original);
+    assert.equal(localStorage.getItem("gradhelper.activities.v1.forecast-user"), rawActivity);
+  } finally { await view.unmount(); globalThis.fetch = previousFetch; }
+});
+
+test("다른 로그인 계정의 수강 기록을 기존 학교 현황과 결합하지 않음", async () => {
+  const previousFetch = globalThis.fetch;
+  globalThis.fetch = async url => url === "/api/courses/session"
+    ? { ok: true, json: async () => ({ userId: "other-account" }) }
+    : { ok: true, json: async () => ({ userId: "other-account", snapshot: { courses: [], revision: null, updatedAt: null } }) };
+  const view = mount();
+  try {
+    await view.render(createElement(CourseProvider, null, createElement(GraduationView, { accountId: "original-account", initialSnapshot: { ...parseSchoolTable({ text: providedSchoolMarkdown }), version: 1, observedOn: "2026-12-20" }, saveAction: async () => success })));
+    assert.match(view.container.textContent, /로그인 계정이 변경됐습니다/);
+    assert.doesNotMatch(view.container.textContent, /76학점|수료 예상/);
+  } finally { await view.unmount(); globalThis.fetch = previousFetch; }
+});
